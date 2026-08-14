@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+        Web2Dock is a general-purpose web app runtime. Cleartext HTTP is permitted at
+        the OS socket layer solely so user-requested HTTP sites work when HTTPS-Only
+        Mode is explicitly disabled; HTTPS-Only upgrading is enforced at the WebView
+        navigation layer by default.
+    -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
