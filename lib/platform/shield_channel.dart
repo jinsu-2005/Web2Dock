@@ -1,51 +1,59 @@
 import 'package:flutter/services.dart';
+import '../core/app_logger.dart';
 
-/// Flutter-side channel for the native Shield (ad blocker) engine.
-///
-/// Provides methods to load filter list files into the native
-/// [WebNestShieldEngine] and query its status.
+class ShieldStats {
+  final int loadedFiles;
+  final int networkRules;
+  final int cosmeticRules;
+
+  const ShieldStats({
+    this.loadedFiles = 0,
+    this.networkRules = 0,
+    this.cosmeticRules = 0,
+  });
+}
+
+/// Flutter-side bridge for Web2Dock's lock-free native ShieldRuleEngine.
 class ShieldChannel {
-  static const MethodChannel _channel = MethodChannel('com.webnest/shield');
-
   ShieldChannel._();
 
-  /// Loads a single filter list file from [filePath] into the native engine.
-  /// The native side parses the Adblock Plusâ€“format text and updates its rule set.
-  static Future<bool> loadFilterList(String filePath) async {
+  static const MethodChannel _channel = MethodChannel('io.github.jinsu2005.web2dock/shield');
+
+  /// Atomically compiles and swaps all filter lists in one batch (zero unprotected gap).
+  static Future<ShieldStats> loadFilterLists(List<String> filePaths) async {
     try {
-      final result = await _channel.invokeMethod<bool>(
-        'loadFilterList',
-        {'filePath': filePath},
+      final raw = await _channel.invokeMapMethod<String, dynamic>(
+        'loadFilterLists',
+        {'filePaths': filePaths},
       );
-      return result ?? false;
-    } catch (_) {
-      return false;
+      return ShieldStats(
+        loadedFiles: (raw?['loadedFiles'] as num?)?.toInt() ?? 0,
+        networkRules: (raw?['networkRules'] as num?)?.toInt() ?? 0,
+        cosmeticRules: (raw?['cosmeticRules'] as num?)?.toInt() ?? 0,
+      );
+    } catch (e) {
+      AppLogger.error('ShieldChannel', 'loadFilterLists failed', e);
+      return const ShieldStats();
     }
   }
 
-  /// Loads multiple filter list files in sequence.
-  static Future<void> loadFilterLists(List<String> filePaths) async {
-    await clearRules();
-    for (final path in filePaths) {
-      await loadFilterList(path);
-    }
-  }
-
-  /// Clears all loaded rules from the native engine.
   static Future<void> clearRules() async {
     try {
-      await _channel.invokeMethod<void>('clearRules');
-    } catch (_) {}
+      await _channel.invokeMethod<bool>('clearRules');
+    } catch (e) {
+      AppLogger.warn('ShieldChannel', 'clearRules failed', e);
+    }
   }
 
-  /// Returns the number of rules currently loaded in the native engine.
-  static Future<int> getRuleCount() async {
+  static Future<ShieldStats> getStats() async {
     try {
-      final result = await _channel.invokeMethod<int>('getRuleCount');
-      return result ?? 0;
+      final raw = await _channel.invokeMapMethod<String, dynamic>('getStats');
+      return ShieldStats(
+        networkRules: (raw?['networkRules'] as num?)?.toInt() ?? 0,
+        cosmeticRules: (raw?['cosmeticRules'] as num?)?.toInt() ?? 0,
+      );
     } catch (_) {
-      return 0;
+      return const ShieldStats();
     }
   }
 }
-
