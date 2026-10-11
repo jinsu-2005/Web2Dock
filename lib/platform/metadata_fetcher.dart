@@ -1,154 +1,157 @@
 ﻿import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import '../core/app_logger.dart';
 import '../features/website_app/domain/web_app.dart';
 
-/// Fetches website metadata from a URL to pre-fill the Add Website flow.
-///
-/// Attempts to extract:
-///   - Page title (from <title> tag)
-///   - Theme color (from <meta name="theme-color">)
-///   - Favicon URL (from <link rel="icon">, with fallback to Google's favicon service)
-///   - Web App Manifest name (from manifest.json if linked)
-///
-/// This is a best-effort fetch. If any field cannot be determined,
-/// sensible defaults are returned.
+/// Fetches website metadata (title, theme color, favicon, manifest name)
+/// to pre-fill the Add Website flow.
 class MetadataFetcher {
   static const Duration _timeout = Duration(seconds: 10);
 
-  /// Canonical entry point. Normalizes the URL, fetches and parses metadata.
   static Future<WebsiteMetadata> fetch(String rawUrl) async {
-    final url = _normalizeUrl(rawUrl);
+    final normalized = normalizeUrl(rawUrl);
+    final parsed = Uri.tryParse(normalized);
+    if (parsed == null || parsed.host.isEmpty) {
+      throw const FormatException('Invalid website URL');
+    }
 
     try {
       final response = await http
-          .get(Uri.parse(url), headers: {
-            'User-Agent':
-                'Mozilla/5.0 (Linux; Android 14) StreamNest/1.0 Metadata-Fetcher',
-            'Accept': 'text/html',
-          })
+          .get(
+            parsed,
+            headers: const {
+              'User-Agent':
+                  'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 '
+                  '(KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36',
+              'Accept': 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+            },
+          )
           .timeout(_timeout);
 
+      final finalUrl = response.request?.url.toString() ?? normalized;
       if (response.statusCode < 200 || response.statusCode >= 400) {
-        return _fallback(url);
+        return _fallback(finalUrl);
       }
 
       final html = response.body;
-      final baseUri = Uri.parse(url);
+      final baseUri = Uri.parse(finalUrl);
 
-      final title = _extractTitle(html);
+      final title = _unescapeHtml(_extractTitle(html));
       final themeColor = _extractThemeColor(html);
       final faviconUrl = _extractFavicon(html, baseUri);
       final manifestName = await _extractManifestName(html, baseUri);
 
       return WebsiteMetadata(
-        resolvedUrl: url,
+        resolvedUrl: finalUrl,
         title: manifestName.isNotEmpty
             ? manifestName
-            : (title.isNotEmpty ? title : _hostLabel(url)),
+            : (title.isNotEmpty ? title : hostLabel(finalUrl)),
         faviconUrl: faviconUrl,
-        themeColorHex: themeColor,
+        themeColorHex: themeColor.isNotEmpty ? themeColor : '#6366F1',
         manifestName: manifestName,
       );
-    } catch (_) {
-      return _fallback(url);
+    } catch (e) {
+      AppLogger.warn('MetadataFetcher', 'Falling back for $normalized', e);
+      return _fallback(normalized);
     }
   }
 
-  // â”€â”€â”€ Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-  static String _normalizeUrl(String raw) {
-    String url = raw.trim();
+  static String normalizeUrl(String raw) {
+    var url = raw.trim();
     if (!url.startsWith('http://') && !url.startsWith('https://')) {
       url = 'https://$url';
     }
     return url;
   }
 
+  static String hostLabel(String url) {
+    final host = Uri.tryParse(url)?.host ?? url;
+    return host.replaceFirst(RegExp(r'^www\.'), '');
+  }
+
+  static String googleFaviconUrl(String host, {int size = 128}) {
+    return 'https://www.google.com/s2/favicons?domain=$host&sz=$size';
+  }
+
   static WebsiteMetadata _fallback(String url) {
     final host = Uri.tryParse(url)?.host ?? '';
     return WebsiteMetadata(
       resolvedUrl: url,
-      title: _hostLabel(url),
-      faviconUrl: _googleFaviconUrl(host),
+      title: hostLabel(url),
+      faviconUrl: googleFaviconUrl(host),
       themeColorHex: '#6366F1',
       manifestName: '',
     );
   }
 
-  static String _hostLabel(String url) {
-    final host = Uri.tryParse(url)?.host ?? url;
-    return host.replaceFirst(RegExp(r'^www\.'), '');
-  }
-
   static String _extractTitle(String html) {
-    // Match <title>...</title>
     final match = RegExp(
-      '<title[^>]*>([^<]+)</title>',
+      r'<title[^>]*>([\s\S]*?)</title>',
       caseSensitive: false,
     ).firstMatch(html);
-    return match?.group(1)?.trim() ?? '';
+    return match?.group(1)?.replaceAll(RegExp(r'\s+'), ' ').trim() ?? '';
   }
 
   static String _extractThemeColor(String html) {
-    // Match <meta name="theme-color" content="..."> in either attribute order
-    final patterns = [
-      RegExp(
-        'name=["\']theme-color["\'][^>]+content=["\']([^"\']+)["\']',
-        caseSensitive: false,
-      ),
-      RegExp(
-        'content=["\']([^"\']+)["\'][^>]+name=["\']theme-color["\']',
-        caseSensitive: false,
-      ),
-    ];
-    for (final pattern in patterns) {
-      final match = pattern.firstMatch(html);
-      if (match != null) {
-        final color = match.group(1)?.trim() ?? '';
-        if (color.isNotEmpty) return color;
+    final metaTags = RegExp(r'<meta\b[^>]+>', caseSensitive: false).allMatches(html);
+    for (final tagMatch in metaTags) {
+      final tag = tagMatch.group(0) ?? '';
+      if (RegExp(r'''name=["']theme-color["']''', caseSensitive: false).hasMatch(tag)) {
+        final content = RegExp(
+          r'''content=["']([^"']+)["']''',
+          caseSensitive: false,
+        ).firstMatch(tag)?.group(1)?.trim();
+        if (content != null && content.startsWith('#')) {
+          return content;
+        }
       }
     }
     return '';
   }
 
   static String _extractFavicon(String html, Uri baseUri) {
-    // Try link tags in preference order
-    final relValues = [
-      'apple-touch-icon',
-      'shortcut icon',
-      'icon',
-    ];
+    final linkTags = RegExp(r'<link\b[^>]+>', caseSensitive: false).allMatches(html);
+    final candidates = <int, String>{};
 
-    for (final rel in relValues) {
-      final pattern = RegExp(
-        'rel=["\']$rel["\'][^>]+href=["\']([^"\']+)["\']',
-        caseSensitive: false,
-      );
-      final match = pattern.firstMatch(html);
-      if (match != null) {
-        final href = match.group(1) ?? '';
-        if (href.isNotEmpty) {
-          return _resolveUrl(href, baseUri);
-        }
+    for (final tagMatch in linkTags) {
+      final tag = tagMatch.group(0) ?? '';
+      final rel = RegExp(r'''rel=["']([^"']+)["']''', caseSensitive: false)
+          .firstMatch(tag)
+          ?.group(1)
+          ?.toLowerCase();
+      final href = RegExp(r'''href=["']([^"']+)["']''', caseSensitive: false)
+          .firstMatch(tag)
+          ?.group(1)
+          ?.trim();
+      if (rel == null || href == null || href.isEmpty) continue;
+
+      if (rel.contains('apple-touch-icon')) {
+        candidates.putIfAbsent(0, () => _resolveUrl(href, baseUri));
+      } else if (rel == 'icon' || rel == 'shortcut icon') {
+        candidates.putIfAbsent(1, () => _resolveUrl(href, baseUri));
       }
     }
 
-    // Fallback: Google favicon service (reliable and fast)
-    return _googleFaviconUrl(baseUri.host);
+    if (candidates.containsKey(0)) return candidates[0]!;
+    if (candidates.containsKey(1)) return candidates[1]!;
+    return googleFaviconUrl(baseUri.host);
   }
 
-  static Future<String> _extractManifestName(
-      String html, Uri baseUri) async {
-    final match = RegExp(
-      'rel=["\']manifest["\'][^>]+href=["\']([^"\']+)["\']',
-      caseSensitive: false,
-    ).firstMatch(html);
-
-    if (match == null) return '';
-
-    final manifestHref = match.group(1) ?? '';
-    if (manifestHref.isEmpty) return '';
+  static Future<String> _extractManifestName(String html, Uri baseUri) async {
+    final linkTags = RegExp(r'<link\b[^>]+>', caseSensitive: false).allMatches(html);
+    String? manifestHref;
+    for (final tagMatch in linkTags) {
+      final tag = tagMatch.group(0) ?? '';
+      if (RegExp(r'''rel=["']manifest["']''', caseSensitive: false).hasMatch(tag)) {
+        manifestHref = RegExp(r'''href=["']([^"']+)["']''', caseSensitive: false)
+            .firstMatch(tag)
+            ?.group(1)
+            ?.trim();
+        break;
+      }
+    }
+    if (manifestHref == null || manifestHref.isEmpty) return '';
 
     try {
       final manifestUrl = _resolveUrl(manifestHref, baseUri);
@@ -156,8 +159,10 @@ class MetadataFetcher {
           .get(Uri.parse(manifestUrl))
           .timeout(const Duration(seconds: 5));
       if (response.statusCode == 200) {
-        final manifest = json.decode(response.body) as Map<String, dynamic>;
-        return (manifest['short_name'] ?? manifest['name'] ?? '').toString();
+        final decoded = json.decode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          return (decoded['short_name'] ?? decoded['name'] ?? '').toString().trim();
+        }
       }
     } catch (_) {}
 
@@ -165,20 +170,21 @@ class MetadataFetcher {
   }
 
   static String _resolveUrl(String href, Uri baseUri) {
-    if (href.startsWith('http://') || href.startsWith('https://')) {
+    try {
+      return baseUri.resolve(href).toString();
+    } catch (_) {
       return href;
     }
-    if (href.startsWith('//')) {
-      return '${baseUri.scheme}:$href';
-    }
-    if (href.startsWith('/')) {
-      return '${baseUri.scheme}://${baseUri.host}$href';
-    }
-    return '${baseUri.scheme}://${baseUri.host}/$href';
   }
 
-  static String _googleFaviconUrl(String host) {
-    return 'https://www.google.com/s2/favicons?domain=$host&sz=128';
+  static String _unescapeHtml(String input) {
+    return input
+        .replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll('&apos;', "'")
+        .replaceAll('&nbsp;', ' ');
   }
 }
-

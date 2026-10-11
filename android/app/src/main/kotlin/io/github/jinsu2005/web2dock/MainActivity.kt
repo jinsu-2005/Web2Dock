@@ -1,0 +1,484 @@
+package io.github.jinsu2005.web2dock
+
+import android.app.ActivityManager
+import android.app.PictureInPictureParams
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.util.Rational
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.core.content.ContextCompat
+import io.flutter.embedding.android.FlutterFragmentActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import io.github.jinsu2005.web2dock.engine.ProfileManager
+import io.github.jinsu2005.web2dock.engine.ShieldRuleEngine
+import io.github.jinsu2005.web2dock.engine.Web2DockEngineFactory
+import io.github.jinsu2005.web2dock.security.BiometricHelper
+import io.github.jinsu2005.web2dock.security.UrlPolicy
+import io.github.jinsu2005.web2dock.shortcut.ShortcutHandler
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+class MainActivity : FlutterFragmentActivity() {
+
+    companion object {
+        private const val SYSTEM_CHANNEL = "io.github.jinsu2005.web2dock/system"
+        private const val SHORTCUT_CHANNEL = "io.github.jinsu2005.web2dock/shortcut"
+        private const val SHIELD_CHANNEL = "io.github.jinsu2005.web2dock/shield"
+        private const val STORAGE_CHANNEL = "io.github.jinsu2005.web2dock/storage"
+    }
+
+    private val backgroundExecutor: ExecutorService = Executors.newCachedThreadPool()
+
+    private var systemChannel: MethodChannel? = null
+    private var shortcutChannel: MethodChannel? = null
+    private var pendingShortcutAppId: String? = null
+    @Volatile private var videoFullscreenActive: Boolean = false
+
+    // Activity Result Launchers for WebView file uploads & runtime permissions
+    private var pendingFilePathCallback: ValueCallback<Array<Uri>>? = null
+    private lateinit var fileChooserLauncher: ActivityResultLauncher<Intent>
+
+    private var pendingPermissionCallback: ((Boolean) -> Unit)? = null
+    private lateinit var permissionLauncher: ActivityResultLauncher<Array<String>>
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        fileChooserLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            val callback = pendingFilePathCallback
+            pendingFilePathCallback = null
+            if (callback == null) return@registerForActivityResult
+
+            val uris = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+            if (uris != null) {
+                callback.onReceiveValue(uris)
+            } else {
+                // Also support multi-select ClipData when parseResult returns null
+                val clipData = result.data?.clipData
+                if (result.resultCode == RESULT_OK && clipData != null && clipData.itemCount > 0) {
+                    val list = Array(clipData.itemCount) { i -> clipData.getItemAt(i).uri }
+                    callback.onReceiveValue(list)
+                } else {
+                    callback.onReceiveValue(null)
+                }
+            }
+        }
+
+        permissionLauncher = registerForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) { grants ->
+            val callback = pendingPermissionCallback
+            pendingPermissionCallback = null
+            val anyGranted = grants.isNotEmpty() && grants.values.all { it }
+            callback?.invoke(anyGranted)
+        }
+
+        handleIncomingIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    override fun onDestroy() {
+        pendingFilePathCallback?.onReceiveValue(null)
+        pendingFilePathCallback = null
+        pendingPermissionCallback = null
+        backgroundExecutor.shutdown()
+        super.onDestroy()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Auto-enter Picture-in-Picture cleanly when leaving while a fullscreen video is playing
+        if (videoFullscreenActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                val params = PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(16, 9))
+                    .build()
+                enterPictureInPictureMode(params)
+            } catch (_: Exception) {}
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        systemChannel?.invokeMethod("onPiPModeChanged", isInPictureInPictureMode)
+    }
+
+    fun setVideoFullscreenActive(active: Boolean) {
+        videoFullscreenActive = active
+    }
+
+    fun runOnBackground(task: () -> Unit) {
+        if (!backgroundExecutor.isShutdown) {
+            backgroundExecutor.execute(task)
+        }
+    }
+
+    fun launchFileChooser(
+        filePathCallback: ValueCallback<Array<Uri>>,
+        params: WebChromeClient.FileChooserParams?
+    ): Boolean {
+        pendingFilePathCallback?.onReceiveValue(null)
+        pendingFilePathCallback = filePathCallback
+        return try {
+            val intent = params?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+            }
+            if (params?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+                intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            }
+            fileChooserLauncher.launch(intent)
+            true
+        } catch (_: Exception) {
+            pendingFilePathCallback?.onReceiveValue(null)
+            pendingFilePathCallback = null
+            false
+        }
+    }
+
+    fun requestRuntimePermissions(permissions: List<String>, onResult: (Boolean) -> Unit) {
+        val missing = permissions.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            onResult(true)
+            return
+        }
+        pendingPermissionCallback?.invoke(false)
+        pendingPermissionCallback = onResult
+        try {
+            permissionLauncher.launch(missing.toTypedArray())
+        } catch (_: Exception) {
+            pendingPermissionCallback = null
+            onResult(false)
+        }
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.action == ShortcutHandler.SHORTCUT_ACTION ||
+            (intent.data?.scheme == "web2dock" && intent.data?.host == "app")
+        ) {
+            val rawAppId = intent.getStringExtra(ShortcutHandler.EXTRA_APP_ID)
+                ?: intent.data?.lastPathSegment
+            // Strictly validate incoming intent parameter before forwarding to router
+            if (UrlPolicy.isValidAppId(rawAppId)) {
+                pendingShortcutAppId = rawAppId
+                shortcutChannel?.invokeMethod("onLaunchApp", rawAppId)
+            }
+            intent.data = null
+        }
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+
+        // Register native Web2Dock WebView PlatformView
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            "web2dock_webview",
+            Web2DockEngineFactory(this, flutterEngine.dartExecutor.binaryMessenger)
+        )
+
+        // ── System Channel (PiP, Task Description, Biometrics, DNS Status, External URL) ──
+        systemChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            SYSTEM_CHANNEL
+        ).apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "enterPiP" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            try {
+                                val params = PictureInPictureParams.Builder()
+                                    .setAspectRatio(Rational(16, 9))
+                                    .build()
+                                result.success(enterPictureInPictureMode(params))
+                            } catch (e: Exception) {
+                                result.error("PIP_ERROR", e.localizedMessage, null)
+                            }
+                        } else {
+                            result.error("UNAVAILABLE", "PiP requires Android 8.0+", null)
+                        }
+                    }
+                    "updateTaskDescription" -> {
+                        val label = call.argument<String>("label") ?: "Web2Dock"
+                        val themeColorHex = call.argument<String>("themeColor") ?: "#6366F1"
+                        val faviconUrl = call.argument<String>("faviconUrl") ?: ""
+                        val customIconPath = call.argument<String>("customIconPath") ?: ""
+
+                        val color = try {
+                            Color.parseColor(themeColorHex)
+                        } catch (_: Exception) {
+                            Color.parseColor("#6366F1")
+                        }
+
+                        runOnBackground {
+                            val bitmap = loadIconBitmap(customIconPath, faviconUrl)
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed) {
+                                    @Suppress("DEPRECATION")
+                                    val desc = ActivityManager.TaskDescription(label, bitmap, color)
+                                    setTaskDescription(desc)
+                                }
+                            }
+                        }
+                        result.success(true)
+                    }
+                    "isBiometricAvailable" -> {
+                        result.success(BiometricHelper.isAvailable(this@MainActivity))
+                    }
+                    "authenticateBiometric" -> {
+                        val title = call.argument<String>("title") ?: "Unlock App"
+                        val subtitle = call.argument<String>("subtitle") ?: "Verify your identity to continue"
+                        BiometricHelper.authenticate(this@MainActivity, title, subtitle) { ok ->
+                            result.success(ok)
+                        }
+                    }
+                    "getPrivateDnsStatus" -> {
+                        result.success(readPrivateDnsStatus())
+                    }
+                    "isMultiProfileSupported" -> {
+                        result.success(ProfileManager.isMultiProfileSupported())
+                    }
+                    "openUrl" -> {
+                        val url = call.argument<String>("url") ?: ""
+                        val kind = UrlPolicy.classifyUrl(url)
+                        if (kind == UrlPolicy.UrlSchemeKind.HTTP || kind == UrlPolicy.UrlSchemeKind.HTTPS) {
+                            try {
+                                val ct = CustomTabsIntent.Builder().setShowTitle(true).build()
+                                ct.launchUrl(this@MainActivity, Uri.parse(url))
+                                result.success(true)
+                            } catch (_: Exception) {
+                                try {
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                    result.success(true)
+                                } catch (e: Exception) {
+                                    result.error("ERROR", e.localizedMessage, null)
+                                }
+                            }
+                        } else {
+                            result.error("INVALID_URL", "Only HTTP/HTTPS URLs are supported", null)
+                        }
+                    }
+                    "openNetworkSettings" -> {
+                        try {
+                            val intent = Intent(Settings.ACTION_WIRELESS_SETTINGS)
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("ERROR", e.localizedMessage, null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+
+        // ── Shortcut Channel ──────────────────────────────────────────────────
+        shortcutChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            SHORTCUT_CHANNEL
+        ).apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "pinShortcut" -> {
+                        val appId = call.argument<String>("appId") ?: ""
+                        val appName = call.argument<String>("appName") ?: ""
+                        val themeColor = call.argument<String>("themeColor") ?: "#6366F1"
+                        val faviconUrl = call.argument<String>("faviconUrl") ?: ""
+                        val customIconPath = call.argument<String>("customIconPath") ?: ""
+
+                        if (!UrlPolicy.isValidAppId(appId)) {
+                            result.success("INVALID_APP_ID")
+                            return@setMethodCallHandler
+                        }
+
+                        runOnBackground {
+                            val status = ShortcutHandler.requestPinShortcut(
+                                this@MainActivity,
+                                appId,
+                                appName,
+                                themeColor,
+                                faviconUrl,
+                                customIconPath
+                            )
+                            runOnUiThread { result.success(status) }
+                        }
+                    }
+                    "disableShortcut" -> {
+                        val appId = call.argument<String>("appId") ?: ""
+                        if (UrlPolicy.isValidAppId(appId)) {
+                            ShortcutHandler.disableShortcut(this@MainActivity, appId)
+                        }
+                        result.success(true)
+                    }
+                    "getInitialAppId" -> {
+                        result.success(pendingShortcutAppId)
+                        pendingShortcutAppId = null
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+
+        // ── Shield Channel (Atomic batch filter loading) ──────────────────────
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            SHIELD_CHANNEL
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "loadFilterLists" -> {
+                    @Suppress("UNCHECKED_CAST")
+                    val paths = call.argument<List<String>>("filePaths") ?: emptyList()
+                    runOnBackground {
+                        val loaded = ShieldRuleEngine.loadFromFiles(paths)
+                        runOnUiThread {
+                            result.success(
+                                mapOf(
+                                    "loadedFiles" to loaded,
+                                    "networkRules" to ShieldRuleEngine.getRuleCount(),
+                                    "cosmeticRules" to ShieldRuleEngine.getCosmeticRuleCount()
+                                )
+                            )
+                        }
+                    }
+                }
+                "clearRules" -> {
+                    ShieldRuleEngine.clearRules()
+                    result.success(true)
+                }
+                "getRuleCount" -> {
+                    result.success(ShieldRuleEngine.getRuleCount())
+                }
+                "getStats" -> {
+                    result.success(
+                        mapOf(
+                            "networkRules" to ShieldRuleEngine.getRuleCount(),
+                            "cosmeticRules" to ShieldRuleEngine.getCosmeticRuleCount()
+                        )
+                    )
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        // ── Storage / Isolation Channel (Main-thread safe!) ───────────────────
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            STORAGE_CHANNEL
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "clearCache" -> {
+                    ProfileManager.clearAllData(this, clearCache = true, clearCookies = false, clearStorage = false) {
+                        result.success(it)
+                    }
+                }
+                "clearCookies" -> {
+                    ProfileManager.clearAllData(this, clearCache = false, clearCookies = true, clearStorage = false) {
+                        result.success(it)
+                    }
+                }
+                "clearWebStorage" -> {
+                    ProfileManager.clearAllData(this, clearCache = false, clearCookies = false, clearStorage = true) {
+                        result.success(it)
+                    }
+                }
+                "clearAllData" -> {
+                    ProfileManager.clearAllData(this, clearCache = true, clearCookies = true, clearStorage = true) {
+                        result.success(it)
+                    }
+                }
+                "clearProfileData" -> {
+                    val profileId = call.argument<String>("profileId") ?: ""
+                    if (profileId.isBlank()) {
+                        result.success(false)
+                    } else {
+                        ProfileManager.clearProfileData(this, profileId) { result.success(it) }
+                    }
+                }
+                "deleteProfile" -> {
+                    val profileId = call.argument<String>("profileId") ?: ""
+                    if (profileId.isBlank()) {
+                        result.success(false)
+                    } else {
+                        ProfileManager.deleteProfile(this, profileId) { result.success(it) }
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun readPrivateDnsStatus(): Map<String, Any> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return mapOf("supported" to false, "active" to false, "server" to "")
+        }
+        return try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val network = cm.activeNetwork
+            val props = cm.getLinkProperties(network)
+            val active = props?.isPrivateDnsActive ?: false
+            val server = props?.privateDnsServerName ?: ""
+            mapOf("supported" to true, "active" to active, "server" to server)
+        } catch (_: Exception) {
+            mapOf("supported" to true, "active" to false, "server" to "")
+        }
+    }
+
+    private fun loadIconBitmap(customIconPath: String, faviconUrl: String): Bitmap? {
+        if (customIconPath.isNotBlank()) {
+            try {
+                val f = File(customIconPath)
+                if (f.exists() && f.isFile) {
+                    BitmapFactory.decodeFile(f.absolutePath)?.let { return it }
+                }
+            } catch (_: Exception) {}
+        }
+        if (faviconUrl.isNotBlank()) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(faviconUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 4000
+                    readTimeout = 4000
+                    instanceFollowRedirects = true
+                }
+                conn.connect()
+                if (conn.responseCode in 200..299) {
+                    return conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                }
+            } catch (_: Exception) {
+            } finally {
+                conn?.disconnect()
+            }
+        }
+        return null
+    }
+}
