@@ -1,6 +1,7 @@
 import 'dart:convert';
 
-/// Represents a dynamic category that groups WebApps in the library screen.
+/// Represents a category that organizes WebApps in Web2Dock.
+/// Apps reference categories by [id] (never by mutable display name).
 class WebAppCategory {
   final String id;
   final String name;
@@ -36,17 +37,25 @@ class WebAppCategory {
       };
 
   factory WebAppCategory.fromJson(Map<String, dynamic> json) => WebAppCategory(
-        id: json['id'] as String,
-        name: json['name'] as String,
-        emoji: json['emoji'] as String? ?? '📁',
-        sortOrder: json['sortOrder'] as int? ?? 0,
+        id: json['id'] as String? ?? '',
+        name: json['name'] as String? ?? 'General',
+        emoji: _sanitizeEmoji(json['emoji'] as String? ?? '📁'),
+        sortOrder: (json['sortOrder'] as num?)?.toInt() ?? 0,
       );
+
+  static String _sanitizeEmoji(String raw) {
+    // Fix legacy mojibake strings like "dYZO" from v1.0.x installs
+    if (raw.isEmpty || raw.startsWith('dY')) return '📁';
+    return raw;
+  }
 
   static List<WebAppCategory> listFromJson(String raw) {
     try {
       final list = jsonDecode(raw) as List<dynamic>;
       return list
-          .map((item) => WebAppCategory.fromJson(item as Map<String, dynamic>))
+          .whereType<Map<String, dynamic>>()
+          .map(WebAppCategory.fromJson)
+          .where((c) => c.id.isNotEmpty)
           .toList();
     } catch (_) {
       return [];
@@ -57,17 +66,14 @@ class WebAppCategory {
     return jsonEncode(categories.map((c) => c.toJson()).toList());
   }
 
-        static final List<WebAppCategory> defaults = [
-    const WebAppCategory(id: 'anime', name: 'Featured Anime', emoji: 'dYZO', sortOrder: 0),
-    const WebAppCategory(id: 'indian_anime', name: 'Indian Anime & Cartoons', emoji: 'dYrdY3', sortOrder: 1),
-    const WebAppCategory(id: 'multi_content', name: 'Multi-Content', emoji: 'dYO?', sortOrder: 2),
-    const WebAppCategory(id: 'english_movies', name: 'English Movies & TV Shows', emoji: 'dYZ', sortOrder: 3),
-    const WebAppCategory(id: 'tamil_movies', name: 'Tamil Movies', emoji: 'dYrdY3', sortOrder: 4),
-    const WebAppCategory(id: 'k_dramas', name: 'K-Dramas', emoji: 'dYdY', sortOrder: 5),
-    const WebAppCategory(id: 'manga', name: 'Manga', emoji: 'dY"-', sortOrder: 6),
-    const WebAppCategory(id: 'anime_manga_ln', name: 'Anime + Manga + Light Novels', emoji: 'dY"s', sortOrder: 7),
-    const WebAppCategory(id: 'light_novels', name: 'Light Novels', emoji: 'dY"s', sortOrder: 8),
-    const WebAppCategory(id: 'japanese_movies', name: 'Japanese Movies', emoji: 'dY_dY', sortOrder: 9),
-    const WebAppCategory(id: 'cartoons', name: 'Cartoons', emoji: 'dY"', sortOrder: 10),
+  static const List<WebAppCategory> defaults = [
+    WebAppCategory(id: 'anime', name: 'Featured Anime', emoji: '🎬', sortOrder: 0),
+    WebAppCategory(id: 'indian_anime', name: 'Indian Anime & Cartoons', emoji: '🌟', sortOrder: 1),
+    WebAppCategory(id: 'english_movies', name: 'English Movies & TV Shows', emoji: '🍿', sortOrder: 2),
+    WebAppCategory(id: 'tamil_movies', name: 'Tamil Movies', emoji: '🎞️', sortOrder: 3),
+    WebAppCategory(id: 'k_dramas', name: 'K-Dramas', emoji: '🎭', sortOrder: 4),
+    WebAppCategory(id: 'manga', name: 'Manga', emoji: '📚', sortOrder: 5),
+    WebAppCategory(id: 'cartoons', name: 'Cartoons', emoji: '📺', sortOrder: 6),
+    WebAppCategory(id: 'general', name: 'General & Tools', emoji: '🌐', sortOrder: 7),
   ];
 }

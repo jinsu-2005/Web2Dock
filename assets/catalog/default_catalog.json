@@ -1,0 +1,237 @@
+{
+  "schemaVersion": 1,
+  "name": "Web2Dock Verified Catalog",
+  "categories": [
+    { "id": "anime", "title": "Featured Anime", "emoji": "🎬", "sortOrder": 0 },
+    { "id": "indian_anime", "title": "Indian Anime & Cartoons", "emoji": "🌟", "sortOrder": 1 },
+    { "id": "english_movies", "title": "English Movies & TV Shows", "emoji": "🍿", "sortOrder": 2 },
+    { "id": "tamil_movies", "title": "Tamil Movies", "emoji": "🎞️", "sortOrder": 3 },
+    { "id": "k_dramas", "title": "K-Dramas", "emoji": "🎭", "sortOrder": 4 },
+    { "id": "manga", "title": "Manga", "emoji": "📚", "sortOrder": 5 },
+    { "id": "cartoons", "title": "Cartoons", "emoji": "📺", "sortOrder": 6 }
+  ],
+  "apps": [
+    {
+      "id": "kaa",
+      "primaryUrl": "https://kaa.al/",
+      "mirrors": ["https://kaa.lt/"],
+      "categoryId": "anime",
+      "name": "KickAssAnime",
+      "badges": ["Sub", "Dub"],
+      "priority": 5,
+      "isFeatured": true
+    },
+    {
+      "id": "animex",
+      "primaryUrl": "https://animex.one/home",
+      "mirrors": [],
+      "categoryId": "anime",
+      "name": "AnimeX",
+      "badges": ["Sub", "Dub"],
+      "priority": 4,
+      "isFeatured": true
+    },
+    {
+      "id": "anidap",
+      "primaryUrl": "https://anidap.se/",
+      "mirrors": [],
+      "categoryId": "anime",
+      "name": "Anidap",
+      "badges": ["Sub", "Dub"],
+      "priority": 3,
+      "isFeatured": false
+    },
+    {
+      "id": "reanime",
+      "primaryUrl": "https://reanime.cz/home",
+      "mirrors": ["https://reanime.to/home"],
+      "categoryId": "anime",
+      "name": "Reanime",
+      "badges": ["Sub"],
+      "priority": 3,
+      "isFeatured": false
+    },
+    {
+      "id": "anizone",
+      "primaryUrl": "https://anizone.to/",
+      "mirrors": [],
+      "categoryId": "anime",
+      "name": "AniZone",
+      "faviconOverride": "https://icon.horse/icon/anizone.to",
+      "badges": ["Sub"],
+      "priority": 3,
+      "isFeatured": false
+    },
+    {
+      "id": "animekhor",
+      "primaryUrl": "https://animekhor.org/",
+      "mirrors": [],
+      "categoryId": "anime",
+      "name": "AnimeKhor",
+      "badges": ["Donghua"],
+      "priority": 2,
+      "isFeatured": false
+    },
+    {
+      "id": "anikoto",
+      "primaryUrl": "https://anikoto.cz/home",
+      "mirrors": [],
+      "categoryId": "anime",
+      "name": "Anikoto",
+      "badges": ["Sub", "Dub"],
+      "priority": 2,
+      "isFeatured": false
+    },
+    {
+      "id": "toonstream",
+      "primaryUrl": "https://toonstream.us/home",
+      "mirrors": ["https://toonstream.vip/home"],
+      "categoryId": "indian_anime",
+      "name": "ToonStream",
+      "badges": ["Regional Dub"],
+      "priority": 5,
+      "isFeatured": true
+    },
+    {
+      "id": "piratexplay",
+      "primaryUrl": "https://piratexplay.cc/home",
+      "mirrors": [],
+      "categoryId": "indian_anime",
+      "name": "PirateXPlay",
+      "badges": ["Regional"],
+      "priority": 3,
+      "isFeatured": false
+    },
+    {
+      "id": "flixer",
+      "primaryUrl": "https://flixer.gd/",
+      "mirrors": ["https://flixer.su/"],
+      "categoryId": "english_movies",
+      "name": "Flixer",
+      "badges": ["Movies", "TV"],
+      "priority": 5,
+      "isFeatured": true
+    },
+    {
+      "id": "meowtv",
+      "primaryUrl": "https://meowtv.ru/",
+      "mirrors": [],
+      "categoryId": "english_movies",
+      "name": "MeowTV",
+      "badges": ["Movies", "TV"],
+      "priority": 3,
+      "isFeatured": false
+    },
+    {
+      "id": "cinemora",
+      "primaryUrl": "https://cinemora.ru/",
+      "mirrors": [],
+      "categoryId": "english_movies",
+      "name": "Cinemora",
+      "badges": ["Movies"],
+      "priority": 3,
+      "isFeatured": false
+    },
+    {
+      "id": "popr",
+      "primaryUrl": "https://popr.ink/",
+      "mirrors": [],
+      "categoryId": "english_movies",
+      "name": "Popr",
+      "badges": ["Movies"],
+      "priority": 2,
+      "isFeatured": false
+    },
+    {
+      "id": "cinegram",
+      "primaryUrl": "https://cinegram.tv/home",
+      "mirrors": [],
+      "categoryId": "english_movies",
+      "name": "Cinegram",
+      "badges": ["Movies", "TV"],
+      "priority": 2,
+      "isFeatured": false
+    },
+    {
+      "id": "tamilgun",
+      "primaryUrl": "https://tamilgun.now/movies/",
+      "mirrors": [],
+      "categoryId": "tamil_movies",
+      "name": "TamilGun",
+      "badges": ["Tamil"],
+      "priority": 4,
+      "isFeatured": true
+    },
+    {
+      "id": "tamilbulb",
+      "primaryUrl": "https://tamilbulb.cc/",
+      "mirrors": [],
+      "categoryId": "tamil_movies",
+      "name": "TamilBulb",
+      "badges": ["Tamil"],
+      "priority": 3,
+      "isFeatured": false
+    },
+    {
+      "id": "kisskh",
+      "primaryUrl": "https://kisskh.nl/",
+      "mirrors": [],
+      "categoryId": "k_dramas",
+      "name": "KissKH",
+      "badges": ["K-Drama"],
+      "priority": 5,
+      "isFeatured": true
+    },
+    {
+      "id": "mangadex",
+      "primaryUrl": "https://mangadex.org/",
+      "mirrors": [],
+      "categoryId": "manga",
+      "name": "MangaDex",
+      "badges": ["Manga"],
+      "priority": 5,
+      "isFeatured": true
+    },
+    {
+      "id": "weebcentral",
+      "primaryUrl": "https://weebcentral.com/",
+      "mirrors": [],
+      "categoryId": "manga",
+      "name": "WeebCentral",
+      "faviconOverride": "https://icons.duckduckgo.com/ip3/weebcentral.com.ico",
+      "badges": ["Manga"],
+      "priority": 4,
+      "isFeatured": false
+    },
+    {
+      "id": "mangafire",
+      "primaryUrl": "https://mangafire.to/",
+      "mirrors": ["https://mangafire.to/home"],
+      "categoryId": "manga",
+      "name": "MangaFire",
+      "badges": ["Manga"],
+      "priority": 4,
+      "isFeatured": false
+    },
+    {
+      "id": "atsu",
+      "primaryUrl": "https://atsu.moe/",
+      "mirrors": [],
+      "categoryId": "manga",
+      "name": "Atsu",
+      "badges": ["Manga"],
+      "priority": 3,
+      "isFeatured": false
+    },
+    {
+      "id": "kimcartoon_me",
+      "primaryUrl": "https://kimcartoon.me/",
+      "mirrors": [],
+      "categoryId": "cartoons",
+      "name": "KimCartoon",
+      "badges": ["Cartoons"],
+      "priority": 4,
+      "isFeatured": false
+    }
+  ]
+}

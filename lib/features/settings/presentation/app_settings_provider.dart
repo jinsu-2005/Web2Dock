@@ -1,24 +1,32 @@
 import 'dart:convert';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../domain/app_settings.dart';
+import '../../../core/app_logger.dart';
+import '../../shield/data/filter_list_manager.dart';
 import '../../website_app/presentation/web_app_provider.dart';
+import '../domain/app_settings.dart';
 
 class AppSettingsNotifier extends StateNotifier<AppSettings> {
   final SharedPreferences _prefs;
-  static const _key = 'webnest_app_settings';
+  static const _key = 'web2dock_app_settings';
+  static const _legacyKey = 'webnest_app_settings';
 
   AppSettingsNotifier(this._prefs) : super(const AppSettings()) {
     _load();
   }
 
   void _load() {
-    final raw = _prefs.getString(_key);
+    final raw = _prefs.getString(_key) ?? _prefs.getString(_legacyKey);
     if (raw != null) {
       try {
-        final json = jsonDecode(raw) as Map<String, dynamic>;
-        state = AppSettings.fromJson(json);
-      } catch (_) {
+        final jsonMap = jsonDecode(raw) as Map<String, dynamic>;
+        state = AppSettings.fromJson(jsonMap);
+        if (!_prefs.containsKey(_key)) {
+          _prefs.setString(_key, jsonEncode(state.toJson()));
+        }
+      } catch (e) {
+        AppLogger.warn('AppSettingsNotifier', 'Failed to parse settings, resetting', e);
         state = const AppSettings();
       }
     }
@@ -26,6 +34,11 @@ class AppSettingsNotifier extends StateNotifier<AppSettings> {
 
   Future<void> _save() async {
     await _prefs.setString(_key, jsonEncode(state.toJson()));
+  }
+
+  Future<void> setThemeMode(ThemeMode value) async {
+    state = state.copyWith(themeMode: value);
+    await _save();
   }
 
   Future<void> setTwoFingerReloadEnabled(bool value) async {
@@ -56,6 +69,12 @@ class AppSettingsNotifier extends StateNotifier<AppSettings> {
   Future<void> setTrackerBlockingEnabled(bool value) async {
     state = state.copyWith(trackerBlockingEnabled: value);
     await _save();
+    await FilterListManager.syncWithEngine(state);
+  }
+
+  Future<void> setHttpsOnlyEnabled(bool value) async {
+    state = state.copyWith(httpsOnlyEnabled: value);
+    await _save();
   }
 
   Future<void> setForceDarkMode(bool value) async {
@@ -65,6 +84,11 @@ class AppSettingsNotifier extends StateNotifier<AppSettings> {
 
   Future<void> setDefaultMode(AppDefaultMode value) async {
     state = state.copyWith(defaultMode: value);
+    await _save();
+  }
+
+  Future<void> setDefaultTextZoom(int value) async {
+    state = state.copyWith(defaultTextZoom: value.clamp(70, 160));
     await _save();
   }
 
@@ -81,15 +105,11 @@ class AppSettingsNotifier extends StateNotifier<AppSettings> {
   Future<void> setAdBlockerEnabled(bool value) async {
     state = state.copyWith(adBlockerEnabled: value);
     await _save();
+    await FilterListManager.syncWithEngine(state);
   }
 
   Future<void> markFilterListsUpdated() async {
     state = state.copyWith(filterListsLastUpdated: DateTime.now());
-    await _save();
-  }
-
-  Future<void> setDnsMode(DnsMode value) async {
-    state = state.copyWith(dnsMode: value);
     await _save();
   }
 
@@ -103,13 +123,14 @@ class AppSettingsNotifier extends StateNotifier<AppSettings> {
     await _save();
   }
 
-  Future<void> setDownloadLocation(String value) async {
-    state = state.copyWith(downloadLocation: value);
+  Future<void> setRestorePreviousSession(bool value) async {
+    state = state.copyWith(restorePreviousSession: value);
     await _save();
   }
 
-  Future<void> setRestorePreviousSession(bool value) async {
-    state = state.copyWith(restorePreviousSession: value);
+  Future<void> setLastActiveAppId(String appId) async {
+    if (state.lastActiveAppId == appId) return;
+    state = state.copyWith(lastActiveAppId: appId);
     await _save();
   }
 
@@ -119,7 +140,7 @@ class AppSettingsNotifier extends StateNotifier<AppSettings> {
   }
 
   Future<void> setAutoRefreshInterval(int value) async {
-    state = state.copyWith(autoRefreshInterval: value);
+    state = state.copyWith(autoRefreshInterval: value.clamp(5, 3600));
     await _save();
   }
 
@@ -138,14 +159,32 @@ class AppSettingsNotifier extends StateNotifier<AppSettings> {
     await _save();
   }
 
-  Future<void> toggleFilterList(String id, bool enabled) async {
-    final list = List<String>.from(state.enabledFilterLists);
-    if (enabled) {
-      if (!list.contains(id)) list.add(id);
-    } else {
-      list.remove(id);
-    }
-    state = state.copyWith(enabledFilterLists: list);
+  Future<void> addWhitelistedHost(String host) async {
+    final normalized = host.trim().toLowerCase();
+    if (normalized.isEmpty || state.whitelistedHosts.contains(normalized)) return;
+    state = state.copyWith(whitelistedHosts: [...state.whitelistedHosts, normalized]);
+    await _save();
+  }
+
+  Future<void> removeWhitelistedHost(String host) async {
+    final normalized = host.trim().toLowerCase();
+    state = state.copyWith(
+      whitelistedHosts: state.whitelistedHosts.where((h) => h != normalized).toList(),
+    );
+    await _save();
+  }
+
+  Future<void> addCustomCatalogUrl(String url) async {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty || state.customCatalogUrls.contains(trimmed)) return;
+    state = state.copyWith(customCatalogUrls: [...state.customCatalogUrls, trimmed]);
+    await _save();
+  }
+
+  Future<void> removeCustomCatalogUrl(String url) async {
+    state = state.copyWith(
+      customCatalogUrls: state.customCatalogUrls.where((u) => u != url).toList(),
+    );
     await _save();
   }
 
@@ -155,10 +194,8 @@ class AppSettingsNotifier extends StateNotifier<AppSettings> {
   }
 }
 
-// â”€â”€â”€ Provider â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
 final appSettingsProvider =
     StateNotifierProvider<AppSettingsNotifier, AppSettings>((ref) {
-      final prefs = ref.watch(sharedPreferencesProvider);
-      return AppSettingsNotifier(prefs);
-    });
+  final prefs = ref.watch(sharedPreferencesProvider);
+  return AppSettingsNotifier(prefs);
+});

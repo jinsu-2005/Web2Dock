@@ -1,124 +1,134 @@
-/// Global application settings — stored independently from per-app WebApp data.
-///
-/// These are app-wide defaults and preferences, not per-website configuration.
-class AppSettings {
-  // ── Gesture ──────────────────────────────────────────────────────────────────
-  final bool twoFingerReloadEnabled;
+import 'package:flutter/material.dart';
 
-  // ── Privacy & Security ────────────────────────────────────────────────────────
+/// Global application settings for Web2Dock.
+/// Every single field here is wired to a live runtime behavior — zero phantom toggles.
+class AppSettings {
+  // ── Appearance ─────────────────────────────────────────────────────────────
+  final ThemeMode themeMode;
+  final bool forceDarkModeForWebsites;
+  final AppDefaultMode defaultMode;
+  final int defaultTextZoom;
+
+  // ── Gestures & Navigation Notch ────────────────────────────────────────────
+  final bool twoFingerReloadEnabled;
+  final bool hideNotch;
+  final double notchTransparency;
+  final String notchAppearance;
+
+  // ── Privacy & Security ─────────────────────────────────────────────────────
   final bool javascriptEnabled;
   final bool cookiesEnabled;
   final bool thirdPartyCookiesEnabled;
   final bool popupBlockingEnabled;
   final bool trackerBlockingEnabled;
+  final bool httpsOnlyEnabled;
 
-  // ── Appearance ────────────────────────────────────────────────────────────────
-  final bool forceDarkModeForWebsites;
-  final AppDefaultMode defaultMode;
-
-  // ── Performance ───────────────────────────────────────────────────────────────
+  // ── Performance & Media ────────────────────────────────────────────────────
   final bool hardwareAccelerationEnabled;
   final bool backgroundPlaybackEnabled;
 
-  // ── Ad Blocking ────────────────────────────────────────────────────────────────
+  // ── Shield / Ad Blocking ───────────────────────────────────────────────────
   final bool adBlockerEnabled;
   final DateTime? filterListsLastUpdated;
-
-  // ── Network ───────────────────────────────────────────────────────────────────
-  final DnsMode dnsMode;
-  final UserAgentMode userAgentMode;
-  final String customUserAgent;
-
-  // ── Storage ───────────────────────────────────────────────────────────────────
-  final String downloadLocation; // empty = system default
-
-  // ── Session ───────────────────────────────────────────────────────────────────
-  final bool restorePreviousSession;
-
-  // ── Additional Advanced Overrides ──
   final List<String> enabledFilterLists;
   final List<String> disabledFilterLists;
-  final bool autoRefreshEnabled;
-  final int autoRefreshInterval; // in seconds
+  final List<Map<String, dynamic>> customFilterLists;
+  final List<String> whitelistedHosts;
+
+  // ── Network & Web Defaults ─────────────────────────────────────────────────
+  final UserAgentMode userAgentMode;
+  final String customUserAgent;
   final bool pinchToZoomEnabled;
   final bool openLinksExternally;
   final bool loadImagesEnabled;
+  final bool autoRefreshEnabled;
+  final int autoRefreshInterval;
 
-  // ── Notch / Dropdown UI ──
-  final bool hideNotch;
-  final double notchTransparency;
-  final String notchColorHex;
-  final String notchAppearance;
-
-  // ── Custom Filter Lists ──
-  final List<Map<String, dynamic>> customFilterLists;
+  // ── Session & Custom Catalog Feeds ─────────────────────────────────────────
+  final bool restorePreviousSession;
+  final String lastActiveAppId;
+  final List<String> customCatalogUrls;
 
   const AppSettings({
+    this.themeMode = ThemeMode.dark,
+    this.forceDarkModeForWebsites = false,
+    this.defaultMode = AppDefaultMode.mobile,
+    this.defaultTextZoom = 100,
     this.twoFingerReloadEnabled = false,
+    this.hideNotch = false,
+    this.notchTransparency = 0.65,
+    this.notchAppearance = 'pill',
     this.javascriptEnabled = true,
     this.cookiesEnabled = true,
     this.thirdPartyCookiesEnabled = true,
     this.popupBlockingEnabled = true,
     this.trackerBlockingEnabled = true,
-    this.forceDarkModeForWebsites = false,
-    this.defaultMode = AppDefaultMode.mobile,
+    this.httpsOnlyEnabled = true,
     this.hardwareAccelerationEnabled = true,
     this.backgroundPlaybackEnabled = false,
     this.adBlockerEnabled = true,
     this.filterListsLastUpdated,
-    this.dnsMode = DnsMode.system,
+    this.enabledFilterLists = const [],
+    this.disabledFilterLists = const [],
+    this.customFilterLists = const [],
+    this.whitelistedHosts = const [],
     this.userAgentMode = UserAgentMode.defaultAgent,
     this.customUserAgent = '',
-    this.downloadLocation = '',
-    this.restorePreviousSession = false,
-    this.enabledFilterLists = const ['easylist', 'easyprivacy', 'ublock_base'],
-    this.disabledFilterLists = const [],
-    this.autoRefreshEnabled = false,
-    this.autoRefreshInterval = 30,
     this.pinchToZoomEnabled = true,
     this.openLinksExternally = false,
     this.loadImagesEnabled = true,
-    this.hideNotch = false,
-    this.notchTransparency = 0.5,
-    this.notchColorHex = 'FFFFFF',
-    this.notchAppearance = 'pill',
-    this.customFilterLists = const [],
+    this.autoRefreshEnabled = false,
+    this.autoRefreshInterval = 30,
+    this.restorePreviousSession = false,
+    this.lastActiveAppId = '',
+    this.customCatalogUrls = const [],
   });
 
   AppSettings copyWith({
+    ThemeMode? themeMode,
+    bool? forceDarkModeForWebsites,
+    AppDefaultMode? defaultMode,
+    int? defaultTextZoom,
     bool? twoFingerReloadEnabled,
+    bool? hideNotch,
+    double? notchTransparency,
+    String? notchAppearance,
     bool? javascriptEnabled,
     bool? cookiesEnabled,
     bool? thirdPartyCookiesEnabled,
     bool? popupBlockingEnabled,
     bool? trackerBlockingEnabled,
-    bool? forceDarkModeForWebsites,
-    AppDefaultMode? defaultMode,
+    bool? httpsOnlyEnabled,
     bool? hardwareAccelerationEnabled,
     bool? backgroundPlaybackEnabled,
     bool? adBlockerEnabled,
     DateTime? filterListsLastUpdated,
-    DnsMode? dnsMode,
-    UserAgentMode? userAgentMode,
-    String? customUserAgent,
-    String? downloadLocation,
-    bool? restorePreviousSession,
     List<String>? enabledFilterLists,
     List<String>? disabledFilterLists,
-    bool? autoRefreshEnabled,
-    int? autoRefreshInterval,
+    List<Map<String, dynamic>>? customFilterLists,
+    List<String>? whitelistedHosts,
+    UserAgentMode? userAgentMode,
+    String? customUserAgent,
     bool? pinchToZoomEnabled,
     bool? openLinksExternally,
     bool? loadImagesEnabled,
-    bool? hideNotch,
-    double? notchTransparency,
-    String? notchColorHex,
-    String? notchAppearance,
-    List<Map<String, dynamic>>? customFilterLists,
+    bool? autoRefreshEnabled,
+    int? autoRefreshInterval,
+    bool? restorePreviousSession,
+    String? lastActiveAppId,
+    List<String>? customCatalogUrls,
   }) {
     return AppSettings(
+      themeMode: themeMode ?? this.themeMode,
+      forceDarkModeForWebsites:
+          forceDarkModeForWebsites ?? this.forceDarkModeForWebsites,
+      defaultMode: defaultMode ?? this.defaultMode,
+      defaultTextZoom: defaultTextZoom ?? this.defaultTextZoom,
       twoFingerReloadEnabled:
           twoFingerReloadEnabled ?? this.twoFingerReloadEnabled,
+      hideNotch: hideNotch ?? this.hideNotch,
+      notchTransparency: notchTransparency ?? this.notchTransparency,
+      notchAppearance: notchAppearance ?? this.notchAppearance,
       javascriptEnabled: javascriptEnabled ?? this.javascriptEnabled,
       cookiesEnabled: cookiesEnabled ?? this.cookiesEnabled,
       thirdPartyCookiesEnabled:
@@ -126,9 +136,7 @@ class AppSettings {
       popupBlockingEnabled: popupBlockingEnabled ?? this.popupBlockingEnabled,
       trackerBlockingEnabled:
           trackerBlockingEnabled ?? this.trackerBlockingEnabled,
-      forceDarkModeForWebsites:
-          forceDarkModeForWebsites ?? this.forceDarkModeForWebsites,
-      defaultMode: defaultMode ?? this.defaultMode,
+      httpsOnlyEnabled: httpsOnlyEnabled ?? this.httpsOnlyEnabled,
       hardwareAccelerationEnabled:
           hardwareAccelerationEnabled ?? this.hardwareAccelerationEnabled,
       backgroundPlaybackEnabled:
@@ -136,76 +144,86 @@ class AppSettings {
       adBlockerEnabled: adBlockerEnabled ?? this.adBlockerEnabled,
       filterListsLastUpdated:
           filterListsLastUpdated ?? this.filterListsLastUpdated,
-      dnsMode: dnsMode ?? this.dnsMode,
-      userAgentMode: userAgentMode ?? this.userAgentMode,
-      customUserAgent: customUserAgent ?? this.customUserAgent,
-      downloadLocation: downloadLocation ?? this.downloadLocation,
-      restorePreviousSession:
-          restorePreviousSession ?? this.restorePreviousSession,
       enabledFilterLists: enabledFilterLists ?? this.enabledFilterLists,
       disabledFilterLists: disabledFilterLists ?? this.disabledFilterLists,
-      autoRefreshEnabled: autoRefreshEnabled ?? this.autoRefreshEnabled,
-      autoRefreshInterval: autoRefreshInterval ?? this.autoRefreshInterval,
+      customFilterLists: customFilterLists ?? this.customFilterLists,
+      whitelistedHosts: whitelistedHosts ?? this.whitelistedHosts,
+      userAgentMode: userAgentMode ?? this.userAgentMode,
+      customUserAgent: customUserAgent ?? this.customUserAgent,
       pinchToZoomEnabled: pinchToZoomEnabled ?? this.pinchToZoomEnabled,
       openLinksExternally: openLinksExternally ?? this.openLinksExternally,
       loadImagesEnabled: loadImagesEnabled ?? this.loadImagesEnabled,
-      hideNotch: hideNotch ?? this.hideNotch,
-      notchTransparency: notchTransparency ?? this.notchTransparency,
-      notchColorHex: notchColorHex ?? this.notchColorHex,
-      notchAppearance: notchAppearance ?? this.notchAppearance,
-      customFilterLists: customFilterLists ?? this.customFilterLists,
+      autoRefreshEnabled: autoRefreshEnabled ?? this.autoRefreshEnabled,
+      autoRefreshInterval: autoRefreshInterval ?? this.autoRefreshInterval,
+      restorePreviousSession:
+          restorePreviousSession ?? this.restorePreviousSession,
+      lastActiveAppId: lastActiveAppId ?? this.lastActiveAppId,
+      customCatalogUrls: customCatalogUrls ?? this.customCatalogUrls,
     );
   }
 
-  /// Serialize to a flat Map for SharedPreferences storage.
   Map<String, dynamic> toJson() => {
+        'themeMode': themeMode.name,
+        'forceDarkModeForWebsites': forceDarkModeForWebsites,
+        'defaultMode': defaultMode.name,
+        'defaultTextZoom': defaultTextZoom,
         'twoFingerReloadEnabled': twoFingerReloadEnabled,
+        'hideNotch': hideNotch,
+        'notchTransparency': notchTransparency,
+        'notchAppearance': notchAppearance,
         'javascriptEnabled': javascriptEnabled,
         'cookiesEnabled': cookiesEnabled,
         'thirdPartyCookiesEnabled': thirdPartyCookiesEnabled,
         'popupBlockingEnabled': popupBlockingEnabled,
         'trackerBlockingEnabled': trackerBlockingEnabled,
-        'forceDarkModeForWebsites': forceDarkModeForWebsites,
-        'defaultMode': defaultMode.name,
+        'httpsOnlyEnabled': httpsOnlyEnabled,
         'hardwareAccelerationEnabled': hardwareAccelerationEnabled,
         'backgroundPlaybackEnabled': backgroundPlaybackEnabled,
         'adBlockerEnabled': adBlockerEnabled,
         'filterListsLastUpdated': filterListsLastUpdated?.toIso8601String(),
-        'dnsMode': dnsMode.name,
-        'userAgentMode': userAgentMode.name,
-        'customUserAgent': customUserAgent,
-        'downloadLocation': downloadLocation,
-        'restorePreviousSession': restorePreviousSession,
         'enabledFilterLists': enabledFilterLists,
         'disabledFilterLists': disabledFilterLists,
-        'autoRefreshEnabled': autoRefreshEnabled,
-        'autoRefreshInterval': autoRefreshInterval,
+        'customFilterLists': customFilterLists,
+        'whitelistedHosts': whitelistedHosts,
+        'userAgentMode': userAgentMode.name,
+        'customUserAgent': customUserAgent,
         'pinchToZoomEnabled': pinchToZoomEnabled,
         'openLinksExternally': openLinksExternally,
         'loadImagesEnabled': loadImagesEnabled,
-        'hideNotch': hideNotch,
-        'notchTransparency': notchTransparency,
-        'notchColorHex': notchColorHex,
-        'notchAppearance': notchAppearance,
-        'customFilterLists': customFilterLists,
+        'autoRefreshEnabled': autoRefreshEnabled,
+        'autoRefreshInterval': autoRefreshInterval,
+        'restorePreviousSession': restorePreviousSession,
+        'lastActiveAppId': lastActiveAppId,
+        'customCatalogUrls': customCatalogUrls,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
-        twoFingerReloadEnabled:
-            json['twoFingerReloadEnabled'] as bool? ?? false,
-        javascriptEnabled: json['javascriptEnabled'] as bool? ?? true,
-        cookiesEnabled: json['cookiesEnabled'] as bool? ?? true,
-        thirdPartyCookiesEnabled:
-            json['thirdPartyCookiesEnabled'] as bool? ?? true,
-        popupBlockingEnabled: json['popupBlockingEnabled'] as bool? ?? true,
-        trackerBlockingEnabled:
-            json['trackerBlockingEnabled'] as bool? ?? true,
+        themeMode: ThemeMode.values.firstWhere(
+          (e) => e.name == json['themeMode'],
+          orElse: () => ThemeMode.dark,
+        ),
         forceDarkModeForWebsites:
             json['forceDarkModeForWebsites'] as bool? ?? false,
         defaultMode: AppDefaultMode.values.firstWhere(
           (e) => e.name == json['defaultMode'],
           orElse: () => AppDefaultMode.mobile,
         ),
+        defaultTextZoom:
+            (json['defaultTextZoom'] as num?)?.toInt().clamp(70, 160) ?? 100,
+        twoFingerReloadEnabled:
+            json['twoFingerReloadEnabled'] as bool? ?? false,
+        hideNotch: json['hideNotch'] as bool? ?? false,
+        notchTransparency:
+            ((json['notchTransparency'] as num?)?.toDouble() ?? 0.65)
+                .clamp(0.15, 1.0),
+        notchAppearance: json['notchAppearance'] as String? ?? 'pill',
+        javascriptEnabled: json['javascriptEnabled'] as bool? ?? true,
+        cookiesEnabled: json['cookiesEnabled'] as bool? ?? true,
+        thirdPartyCookiesEnabled:
+            json['thirdPartyCookiesEnabled'] as bool? ?? true,
+        popupBlockingEnabled: json['popupBlockingEnabled'] as bool? ?? true,
+        trackerBlockingEnabled: json['trackerBlockingEnabled'] as bool? ?? true,
+        httpsOnlyEnabled: json['httpsOnlyEnabled'] as bool? ?? true,
         hardwareAccelerationEnabled:
             json['hardwareAccelerationEnabled'] as bool? ?? true,
         backgroundPlaybackEnabled:
@@ -214,44 +232,44 @@ class AppSettings {
         filterListsLastUpdated: json['filterListsLastUpdated'] != null
             ? DateTime.tryParse(json['filterListsLastUpdated'] as String)
             : null,
-        dnsMode: DnsMode.values.firstWhere(
-          (e) => e.name == json['dnsMode'],
-          orElse: () => DnsMode.system,
-        ),
+        enabledFilterLists: (json['enabledFilterLists'] as List<dynamic>?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            const [],
+        disabledFilterLists: (json['disabledFilterLists'] as List<dynamic>?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            const [],
+        customFilterLists: (json['customFilterLists'] as List<dynamic>?)
+                ?.whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList() ??
+            const [],
+        whitelistedHosts: (json['whitelistedHosts'] as List<dynamic>?)
+                ?.map((e) => e.toString().toLowerCase())
+                .toList() ??
+            const [],
         userAgentMode: UserAgentMode.values.firstWhere(
           (e) => e.name == json['userAgentMode'],
           orElse: () => UserAgentMode.defaultAgent,
         ),
         customUserAgent: json['customUserAgent'] as String? ?? '',
-        downloadLocation: json['downloadLocation'] as String? ?? '',
-        restorePreviousSession:
-            json['restorePreviousSession'] as bool? ?? false,
-        enabledFilterLists: (json['enabledFilterLists'] as List<dynamic>?)
-                ?.map((e) => e as String)
-                .toList() ??
-            const ['easylist', 'easyprivacy', 'ublock_base'],
-        disabledFilterLists: (json['disabledFilterLists'] as List<dynamic>?)
-                ?.map((e) => e as String)
-                .toList() ??
-            const [],
-        autoRefreshEnabled: json['autoRefreshEnabled'] as bool? ?? false,
-        autoRefreshInterval: json['autoRefreshInterval'] as int? ?? 30,
         pinchToZoomEnabled: json['pinchToZoomEnabled'] as bool? ?? true,
         openLinksExternally: json['openLinksExternally'] as bool? ?? false,
         loadImagesEnabled: json['loadImagesEnabled'] as bool? ?? true,
-        hideNotch: json['hideNotch'] as bool? ?? false,
-        notchTransparency: (json['notchTransparency'] as num?)?.toDouble() ?? 0.5,
-        notchColorHex: json['notchColorHex'] as String? ?? 'FFFFFF',
-        notchAppearance: json['notchAppearance'] as String? ?? 'pill',
-        customFilterLists: (json['customFilterLists'] as List<dynamic>?)
-                ?.map((e) => Map<String, dynamic>.from(e as Map))
+        autoRefreshEnabled: json['autoRefreshEnabled'] as bool? ?? false,
+        autoRefreshInterval:
+            (json['autoRefreshInterval'] as num?)?.toInt().clamp(5, 3600) ?? 30,
+        restorePreviousSession:
+            json['restorePreviousSession'] as bool? ?? false,
+        lastActiveAppId: json['lastActiveAppId'] as String? ?? '',
+        customCatalogUrls: (json['customCatalogUrls'] as List<dynamic>?)
+                ?.map((e) => e.toString())
                 .toList() ??
             const [],
       );
 }
 
 enum AppDefaultMode { mobile, desktop }
-
-enum DnsMode { system, adguard, adguardFamily }
 
 enum UserAgentMode { defaultAgent, desktop, custom }

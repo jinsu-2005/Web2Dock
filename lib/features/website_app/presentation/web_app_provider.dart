@@ -1,11 +1,13 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/app_logger.dart';
+import '../../../platform/shortcut_channel.dart';
+import '../../../platform/storage_channel.dart';
 import '../domain/web_app.dart';
-import '../../website_library/domain/web_app_folder.dart';
 import '../../website_library/domain/web_app_category.dart';
-
-// ─── State ────────────────────────────────────────────────────────────────────
+import '../../website_library/domain/web_app_folder.dart';
 
 class WebAppLibraryState {
   final List<WebApp> apps;
@@ -33,93 +35,107 @@ class WebAppLibraryState {
   List<WebApp> get favorites => apps.where((a) => a.isFavorite).toList();
 
   List<WebApp> get recentlyUsed {
-    final withLastUsed =
-        apps.where((a) => a.lastUsed != null).toList()
-          ..sort((a, b) => b.lastUsed!.compareTo(a.lastUsed!));
+    final withLastUsed = apps.where((a) => a.lastUsed != null).toList()
+      ..sort((a, b) => b.lastUsed!.compareTo(a.lastUsed!));
     return withLastUsed.take(8).toList();
   }
 
-  /// Returns apps that belong to a specific folder, ordered by sortOrder.
   List<WebApp> appsInFolder(String folderId) {
-    return apps
-        .where((a) => a.folderId == folderId)
-        .toList()
+    return apps.where((a) => a.folderId == folderId).toList()
       ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
   }
 
-  /// Returns apps that are NOT in any folder (root-level apps).
   List<WebApp> get rootApps {
     return apps.where((a) => a.folderId.isEmpty).toList()
       ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
   }
 
-  /// Folders ordered by sortOrder.
-  List<WebAppFolder> get sortedFolders {
-    return [...folders]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
-  }
+  List<WebAppFolder> get sortedFolders =>
+      [...folders]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
 
-  /// Categories ordered by sortOrder.
-  List<WebAppCategory> get sortedCategories {
-    return [...categories]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
-  }
+  List<WebAppCategory> get sortedCategories =>
+      [...categories]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
 }
-
-// â”€â”€â”€ Notifier â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 class WebAppNotifier extends StateNotifier<WebAppLibraryState> {
   final SharedPreferences _prefs;
 
-  WebAppNotifier(this._prefs)
-      : super(const WebAppLibraryState(apps: [])) {
+  WebAppNotifier(this._prefs) : super(const WebAppLibraryState(apps: [])) {
     _loadApps();
   }
 
-  static const String _keyApps = 'streamnest_web_apps';
-  static const String _keyFolders = 'webnest_folders';
-  static const String _keyCategories = 'webnest_categories';
+  static const String _keyApps = 'web2dock_web_apps';
+  static const String _keyFolders = 'web2dock_folders';
+  static const String _keyCategories = 'web2dock_categories';
 
-  // ─── Persistence ──────────────────────────────────────────────────────────────
+  static const String _legacyKeyApps = 'streamnest_web_apps';
+  static const String _legacyKeyFolders = 'webnest_folders';
+  static const String _legacyKeyCategories = 'webnest_categories';
 
   void _loadApps() {
-    final String? appsJson = _prefs.getString(_keyApps);
-    final String? foldersJson = _prefs.getString(_keyFolders);
-    final String? categoriesJson = _prefs.getString(_keyCategories);
+    final appsJson = _prefs.getString(_keyApps) ?? _prefs.getString(_legacyKeyApps);
+    final foldersJson = _prefs.getString(_keyFolders) ?? _prefs.getString(_legacyKeyFolders);
+    final categoriesJson =
+        _prefs.getString(_keyCategories) ?? _prefs.getString(_legacyKeyCategories);
+
+    final categories = _loadAndMergeCategories(categoriesJson);
+    final nameToId = {for (final c in categories) c.name.toLowerCase(): c.id};
 
     var apps = <WebApp>[];
     if (appsJson != null) {
       try {
-        final List<dynamic> decoded = json.decode(appsJson);
-        apps = decoded.map((item) => WebApp.fromJson(item)).toList();
-      } catch (_) {
+        final decoded = json.decode(appsJson) as List<dynamic>;
+        apps = decoded.whereType<Map<String, dynamic>>().map((item) {
+          final parsed = WebApp.fromJson(item);
+          // Migrate legacy apps that stored category display name instead of category ID
+          if (parsed.category.isNotEmpty &&
+              !categories.any((c) => c.id == parsed.category)) {
+            final mappedId = nameToId[parsed.category.toLowerCase()];
+            if (mappedId != null) {
+              return parsed.copyWith(category: mappedId);
+            }
+          }
+          return parsed;
+        }).toList();
+      } catch (e) {
+        AppLogger.warn('WebAppNotifier', 'Failed to decode apps', e);
         apps = [];
       }
     }
 
-    final List<WebAppFolder> folders;
-    if (foldersJson == null) {
-      folders = [];
-    } else {
-      folders = WebAppFolder.listFromJson(foldersJson);
-    }
-
-    final List<WebAppCategory> categories;
-    if (categoriesJson == null) {
-      categories = WebAppCategory.defaults;
-    } else {
-      final parsed = WebAppCategory.listFromJson(categoriesJson);
-      // Keep only custom categories (IDs are purely digits)
-      final customCats = parsed.where((c) => int.tryParse(c.id) != null).toList();
-      categories = [
-        ...WebAppCategory.defaults,
-        ...customCats,
-      ];
-      // Reset sortOrder to match their position
-      for (int i = 0; i < categories.length; i++) {
-        categories[i] = categories[i].copyWith(sortOrder: i);
-      }
-    }
+    final folders = foldersJson != null ? WebAppFolder.listFromJson(foldersJson) : <WebAppFolder>[];
 
     state = WebAppLibraryState(apps: apps, folders: folders, categories: categories);
+
+    // Persist migrated keys once
+    if (!_prefs.containsKey(_keyApps) && apps.isNotEmpty) {
+      _saveApps();
+    }
+    if (!_prefs.containsKey(_keyCategories)) {
+      _saveCategories();
+    }
+  }
+
+  List<WebAppCategory> _loadAndMergeCategories(String? raw) {
+    if (raw == null) return List<WebAppCategory>.from(WebAppCategory.defaults);
+    final parsed = WebAppCategory.listFromJson(raw);
+    if (parsed.isEmpty) return List<WebAppCategory>.from(WebAppCategory.defaults);
+
+    final defaultIds = WebAppCategory.defaults.map((c) => c.id).toSet();
+    final merged = <WebAppCategory>[];
+    for (final def in WebAppCategory.defaults) {
+      final existing = parsed.where((c) => c.id == def.id).firstOrNull;
+      merged.add(existing ?? def);
+    }
+    for (final custom in parsed) {
+      if (!defaultIds.contains(custom.id)) {
+        merged.add(custom);
+      }
+    }
+    for (var i = 0; i < merged.length; i++) {
+      merged[i] = merged[i].copyWith(sortOrder: i);
+    }
+    return merged;
   }
 
   Future<void> _saveApps() async {
@@ -128,77 +144,93 @@ class WebAppNotifier extends StateNotifier<WebAppLibraryState> {
   }
 
   Future<void> _saveFolders() async {
-    await _prefs.setString(
-        _keyFolders, WebAppFolder.listToJson(state.folders));
+    await _prefs.setString(_keyFolders, WebAppFolder.listToJson(state.folders));
   }
 
   Future<void> _saveCategories() async {
-    await _prefs.setString(
-        _keyCategories, WebAppCategory.listToJson(state.categories));
+    await _prefs.setString(_keyCategories, WebAppCategory.listToJson(state.categories));
   }
 
-  // â”€â”€â”€ App API â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── App API ───────────────────────────────────────────────────────────────
 
-  /// Add a newly installed WebApp to the library.
   Future<void> addApp(WebApp app) async {
     final sortOrder = state.apps.length;
     state = state.copyWith(apps: [...state.apps, app.copyWith(sortOrder: sortOrder)]);
     await _saveApps();
   }
 
-  /// Remove a WebApp and all its data from the library.
+  /// Removes a WebApp and properly cleans up its isolated WebKit profile,
+  /// Android pinned shortcut, and custom icon file on disk.
   Future<void> removeApp(String id) async {
+    final target = findById(id);
     state = state.copyWith(apps: state.apps.where((a) => a.id != id).toList());
     await _saveApps();
+
+    // Clean up native profile, shortcut, and orphaned custom icon file
+    await StorageChannel.deleteProfile(id);
+    await ShortcutChannel.disableShortcut(id);
+    if (target != null && target.customIconPath.isNotEmpty) {
+      try {
+        final iconFile = File(target.customIconPath);
+        if (await iconFile.exists()) {
+          await iconFile.delete();
+        }
+      } catch (e) {
+        AppLogger.warn('WebAppNotifier', 'Could not delete old custom icon', e);
+      }
+    }
   }
 
-  /// Update any mutable property of a WebApp (name, icon, settings, etc.).
   Future<void> updateApp(WebApp updated) async {
+    final previous = findById(updated.id);
     state = state.copyWith(
       apps: state.apps.map((a) => a.id == updated.id ? updated : a).toList(),
     );
     await _saveApps();
+
+    // Delete replaced custom icon file so private storage never leaks
+    if (previous != null &&
+        previous.customIconPath.isNotEmpty &&
+        previous.customIconPath != updated.customIconPath) {
+      try {
+        final oldFile = File(previous.customIconPath);
+        if (await oldFile.exists()) await oldFile.delete();
+      } catch (_) {}
+    }
   }
 
-  /// Record that the user launched this app (updates lastUsed timestamp).
   Future<void> recordLaunch(String id) async {
-    final app = state.apps.firstWhere((a) => a.id == id,
-        orElse: () => throw StateError('App not found: $id'));
+    final app = findById(id);
+    if (app == null) return;
     await updateApp(app.copyWith(lastUsed: DateTime.now()));
   }
 
-  /// Toggle favorite status.
   Future<void> toggleFavorite(String id) async {
-    final app = state.apps.firstWhere((a) => a.id == id,
-        orElse: () => throw StateError('App not found: $id'));
+    final app = findById(id);
+    if (app == null) return;
     await updateApp(app.copyWith(isFavorite: !app.isFavorite));
   }
 
-  /// Mark that a home screen shortcut was installed for this app.
   Future<void> markShortcutInstalled(String id) async {
-    final app = state.apps.firstWhere((a) => a.id == id,
-        orElse: () => throw StateError('App not found: $id'));
+    final app = findById(id);
+    if (app == null) return;
     await updateApp(app.copyWith(shortcutInstalled: true));
   }
 
-  /// Find a WebApp by ID. Returns null if not found.
   WebApp? findById(String id) {
-    try {
-      return state.apps.firstWhere((a) => a.id == id);
-    } catch (_) {
-      return null;
+    for (final app in state.apps) {
+      if (app.id == id) return app;
     }
+    return null;
   }
 
-  /// Reorder apps within the full list using their new sort indices.
   Future<void> reorderApps(List<String> orderedIds) async {
     final idToApp = {for (final a in state.apps) a.id: a};
     final reordered = <WebApp>[];
-    for (int i = 0; i < orderedIds.length; i++) {
+    for (var i = 0; i < orderedIds.length; i++) {
       final app = idToApp[orderedIds[i]];
       if (app != null) reordered.add(app.copyWith(sortOrder: i));
     }
-    // Append any apps not in the ordered list (shouldn't happen normally)
     for (final app in state.apps) {
       if (!orderedIds.contains(app.id)) {
         reordered.add(app.copyWith(sortOrder: reordered.length));
@@ -208,26 +240,42 @@ class WebAppNotifier extends StateNotifier<WebAppLibraryState> {
     await _saveApps();
   }
 
-  /// Move an app to a folder (or remove from folder if folderId is empty).
   Future<void> moveAppToFolder(String appId, String folderId) async {
-    final app = state.apps.firstWhere((a) => a.id == appId,
-        orElse: () => throw StateError('App not found: $appId'));
+    final app = findById(appId);
+    if (app == null) return;
     await updateApp(app.copyWith(folderId: folderId));
   }
 
-  /// Set a category label for an app.
-  Future<void> setCategory(String appId, String category) async {
-    final app = state.apps.firstWhere((a) => a.id == appId,
-        orElse: () => throw StateError('App not found: $appId'));
-    await updateApp(app.copyWith(category: category));
+  Future<void> setCategory(String appId, String categoryId) async {
+    final app = findById(appId);
+    if (app == null) return;
+    await updateApp(app.copyWith(category: categoryId));
   }
 
-  // â”€â”€â”€ Folder API â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  Future<void> addAppWhitelistedHost(String appId, String host) async {
+    final app = findById(appId);
+    final normalized = host.trim().toLowerCase();
+    if (app == null || normalized.isEmpty || app.whitelistedHosts.contains(normalized)) return;
+    await updateApp(app.copyWith(whitelistedHosts: [...app.whitelistedHosts, normalized]));
+  }
+
+  Future<void> removeAppWhitelistedHost(String appId, String host) async {
+    final app = findById(appId);
+    final normalized = host.trim().toLowerCase();
+    if (app == null) return;
+    await updateApp(
+      app.copyWith(
+        whitelistedHosts: app.whitelistedHosts.where((h) => h != normalized).toList(),
+      ),
+    );
+  }
+
+  // ── Folder API ────────────────────────────────────────────────────────────
 
   Future<WebAppFolder> addFolder(String name) async {
     final folder = WebAppFolder(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
-      name: name,
+      name: name.trim(),
       sortOrder: state.folders.length,
     );
     state = state.copyWith(folders: [...state.folders, folder]);
@@ -238,14 +286,13 @@ class WebAppNotifier extends StateNotifier<WebAppLibraryState> {
   Future<void> renameFolder(String id, String newName) async {
     state = state.copyWith(
       folders: state.folders
-          .map((f) => f.id == id ? f.copyWith(name: newName) : f)
+          .map((f) => f.id == id ? f.copyWith(name: newName.trim()) : f)
           .toList(),
     );
     await _saveFolders();
   }
 
   Future<void> removeFolder(String id) async {
-    // Move apps out of the deleted folder back to root
     final updatedApps = state.apps
         .map((a) => a.folderId == id ? a.copyWith(folderId: '') : a)
         .toList();
@@ -257,34 +304,21 @@ class WebAppNotifier extends StateNotifier<WebAppLibraryState> {
     await _saveFolders();
   }
 
-  Future<void> reorderFolders(List<String> orderedIds) async {
-    final idToFolder = {for (final f in state.folders) f.id: f};
-    final reordered = <WebAppFolder>[];
-    for (int i = 0; i < orderedIds.length; i++) {
-      final folder = idToFolder[orderedIds[i]];
-      if (folder != null) reordered.add(folder.copyWith(sortOrder: i));
-    }
-    state = state.copyWith(folders: reordered);
-    await _saveFolders();
-  }
-
   Future<void> toggleFolderExpanded(String id) async {
     state = state.copyWith(
       folders: state.folders
-          .map((f) =>
-              f.id == id ? f.copyWith(isExpanded: !f.isExpanded) : f)
+          .map((f) => f.id == id ? f.copyWith(isExpanded: !f.isExpanded) : f)
           .toList(),
     );
-    // No need to persist expanded state — resets on app restart is acceptable
   }
 
-  // ─── Category API ─────────────────────────────────────────────────────────────
+  // ── Category API (ID-safe!) ───────────────────────────────────────────────
 
   Future<WebAppCategory> addCategory(String name, String emoji) async {
     final category = WebAppCategory(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      name: name,
-      emoji: emoji,
+      id: 'cat_${DateTime.now().millisecondsSinceEpoch}',
+      name: name.trim(),
+      emoji: emoji.trim().isEmpty ? '📁' : emoji.trim(),
       sortOrder: state.categories.length,
     );
     state = state.copyWith(categories: [...state.categories, category]);
@@ -293,33 +327,40 @@ class WebAppNotifier extends StateNotifier<WebAppLibraryState> {
   }
 
   Future<void> renameCategory(String id, String newName, String newEmoji) async {
-    state = state.copyWith(
-      categories: state.categories
-          .map((c) => c.id == id ? c.copyWith(name: newName, emoji: newEmoji) : c)
-          .toList(),
-    );
-    // Update any apps that use this category name as their category label to update their label as well
-    // Wait, the apps store app.category as a String matching category.name, or category.id?
-    // In original code: app.category = cat.label (which is category name/label!).
-    // For consistency, let's keep category label matching the name, or update apps containing the old name.
-    // Actually, let's update app.category to match the newName for all apps that had the old category name!
-    final oldCategory = state.categories.firstWhere((c) => c.id == id);
-    final updatedApps = state.apps
-        .map((a) => a.category == oldCategory.name ? a.copyWith(category: newName) : a)
+    // Capture old name BEFORE mutating state (fixes v1 bug where oldCategory was read after update!)
+    final oldCategory = state.categories.where((c) => c.id == id).firstOrNull;
+    if (oldCategory == null) return;
+
+    final updatedCategories = state.categories
+        .map(
+          (c) => c.id == id
+              ? c.copyWith(
+                  name: newName.trim(),
+                  emoji: newEmoji.trim().isEmpty ? c.emoji : newEmoji.trim(),
+                )
+              : c,
+        )
         .toList();
-    
-    state = state.copyWith(apps: updatedApps);
-    await _saveApps();
+
+    // Ensure any legacy app referencing the old display name is migrated to ID
+    final updatedApps = state.apps
+        .map((a) => a.category == oldCategory.name ? a.copyWith(category: id) : a)
+        .toList();
+
+    state = state.copyWith(categories: updatedCategories, apps: updatedApps);
     await _saveCategories();
+    await _saveApps();
   }
 
   Future<void> removeCategory(String id) async {
-    final category = state.categories.firstWhere((c) => c.id == id);
-    // Reset category field for any apps belonging to this category
+    final oldCategory = state.categories.where((c) => c.id == id).firstOrNull;
     final updatedApps = state.apps
-        .map((a) => a.category == category.name ? a.copyWith(category: '') : a)
+        .map(
+          (a) => (a.category == id || (oldCategory != null && a.category == oldCategory.name))
+              ? a.copyWith(category: '')
+              : a,
+        )
         .toList();
-
     state = state.copyWith(
       apps: updatedApps,
       categories: state.categories.where((c) => c.id != id).toList(),
@@ -328,19 +369,22 @@ class WebAppNotifier extends StateNotifier<WebAppLibraryState> {
     await _saveCategories();
   }
 
-  Future<void> reorderCategories(List<String> orderedIds) async {
-    final idToCategory = {for (final c in state.categories) c.id: c};
-    final reordered = <WebAppCategory>[];
-    for (int i = 0; i < orderedIds.length; i++) {
-      final category = idToCategory[orderedIds[i]];
-      if (category != null) reordered.add(category.copyWith(sortOrder: i));
-    }
-    state = state.copyWith(categories: reordered);
+  /// Bulk replace state (used by Backup & Restore import).
+  Future<void> restoreLibrary({
+    required List<WebApp> apps,
+    required List<WebAppFolder> folders,
+    required List<WebAppCategory> categories,
+  }) async {
+    state = WebAppLibraryState(
+      apps: apps,
+      folders: folders,
+      categories: categories.isEmpty ? WebAppCategory.defaults : categories,
+    );
+    await _saveApps();
+    await _saveFolders();
     await _saveCategories();
   }
 }
-
-// â”€â”€â”€ Providers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
   throw UnimplementedError('Initialize sharedPreferencesProvider in main.dart');
@@ -351,4 +395,3 @@ final webAppNotifierProvider =
   final prefs = ref.watch(sharedPreferencesProvider);
   return WebAppNotifier(prefs);
 });
-

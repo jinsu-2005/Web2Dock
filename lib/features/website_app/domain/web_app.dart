@@ -1,103 +1,352 @@
-import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:flutter/foundation.dart';
 
-part 'web_app.freezed.dart';
-part 'web_app.g.dart';
+const _unset = Object();
 
-/// A WebApp represents a single website that has been installed as an
-/// independent application inside WebFuseX.
-///
-/// A WebApp is NOT a person profile â€” it IS a website.
-/// Each WebApp has its own isolated cookies, storage, cache,
-/// permissions, history, and native Android identity.
-@freezed
-class WebApp with _$WebApp {
-  const factory WebApp({
-    /// Unique ID â€” used as the WebKit profile key for storage isolation.
-    required String id,
+/// A WebApp represents a single website installed as an isolated standalone app in Web2Dock.
+@immutable
+class WebApp {
+  final String id;
+  final String url;
+  final String name;
+  final String faviconUrl;
+  final String themeColorHex;
+  final bool shieldEnabled;
+  final bool desktopMode;
+  final String customUserAgent;
+  final bool isIncognito;
+  final bool isBiometricLocked;
+  final bool shortcutInstalled;
+  final bool isFavorite;
+  final DateTime? lastUsed;
+  final String customDisplayName;
+  final String customShortName;
+  final String customIconPath;
+  final String folderId;
 
-    /// The homepage URL that this WebApp always opens to.
-    /// e.g. "https://hianime.to"
-    required String url,
+  /// Stores category ID (consistent across library, catalog, add, and rename).
+  final String category;
+  final int sortOrder;
+  final List<String> whitelistedHosts;
 
-    /// User-facing display name. e.g. "HiAnime"
-    required String name,
+  // Per-app setting overrides (null = inherit global AppSettings)
+  final bool? jsEnabledOverride;
+  final bool? cookiesEnabledOverride;
+  final bool? thirdPartyCookiesEnabledOverride;
+  final bool? desktopModeOverride;
+  final bool? shieldEnabledOverride;
+  final bool? autoRefreshEnabledOverride;
+  final int? autoRefreshIntervalOverride;
+  final bool? pinchToZoomEnabledOverride;
+  final bool? openLinksExternallyOverride;
+  final bool? loadImagesEnabledOverride;
+  final bool? httpsOnlyOverride;
+  final int? textZoomOverride;
 
-    /// URL of the fetched favicon image.
-    @Default('') String faviconUrl,
+  const WebApp({
+    required this.id,
+    required this.url,
+    required this.name,
+    this.faviconUrl = '',
+    this.themeColorHex = '#6366F1',
+    this.shieldEnabled = true,
+    this.desktopMode = false,
+    this.customUserAgent = '',
+    this.isIncognito = false,
+    this.isBiometricLocked = false,
+    this.shortcutInstalled = false,
+    this.isFavorite = false,
+    this.lastUsed,
+    this.customDisplayName = '',
+    this.customShortName = '',
+    this.customIconPath = '',
+    this.folderId = '',
+    this.category = '',
+    this.sortOrder = 0,
+    this.whitelistedHosts = const [],
+    this.jsEnabledOverride,
+    this.cookiesEnabledOverride,
+    this.thirdPartyCookiesEnabledOverride,
+    this.desktopModeOverride,
+    this.shieldEnabledOverride,
+    this.autoRefreshEnabledOverride,
+    this.autoRefreshIntervalOverride,
+    this.pinchToZoomEnabledOverride,
+    this.openLinksExternallyOverride,
+    this.loadImagesEnabledOverride,
+    this.httpsOnlyOverride,
+    this.textZoomOverride,
+  });
 
-    /// Theme color extracted from <meta name="theme-color"> or Web App Manifest.
-    /// Drives the splash screen, status bar color, and app card accent.
-    @Default('#6366F1') String themeColorHex,
+  String get effectiveDisplayName =>
+      customDisplayName.trim().isNotEmpty ? customDisplayName.trim() : name;
 
-    /// Whether the WebFuseX Shield (ad + tracker blocker) is active for this app.
-    @Default(true) bool shieldEnabled,
+  String get effectiveCardName => customShortName.trim().isNotEmpty
+      ? customShortName.trim()
+      : effectiveDisplayName;
 
-    /// Whether this website is opened in Desktop mode (overrides User-Agent).
-    @Default(false) bool desktopMode,
+  WebApp copyWith({
+    String? id,
+    String? url,
+    String? name,
+    String? faviconUrl,
+    String? themeColorHex,
+    bool? shieldEnabled,
+    bool? desktopMode,
+    String? customUserAgent,
+    bool? isIncognito,
+    bool? isBiometricLocked,
+    bool? shortcutInstalled,
+    bool? isFavorite,
+    Object? lastUsed = _unset,
+    String? customDisplayName,
+    String? customShortName,
+    String? customIconPath,
+    String? folderId,
+    String? category,
+    int? sortOrder,
+    List<String>? whitelistedHosts,
+    Object? jsEnabledOverride = _unset,
+    Object? cookiesEnabledOverride = _unset,
+    Object? thirdPartyCookiesEnabledOverride = _unset,
+    Object? desktopModeOverride = _unset,
+    Object? shieldEnabledOverride = _unset,
+    Object? autoRefreshEnabledOverride = _unset,
+    Object? autoRefreshIntervalOverride = _unset,
+    Object? pinchToZoomEnabledOverride = _unset,
+    Object? openLinksExternallyOverride = _unset,
+    Object? loadImagesEnabledOverride = _unset,
+    Object? httpsOnlyOverride = _unset,
+    Object? textZoomOverride = _unset,
+  }) {
+    return WebApp(
+      id: id ?? this.id,
+      url: url ?? this.url,
+      name: name ?? this.name,
+      faviconUrl: faviconUrl ?? this.faviconUrl,
+      themeColorHex: themeColorHex ?? this.themeColorHex,
+      shieldEnabled: shieldEnabled ?? this.shieldEnabled,
+      desktopMode: desktopMode ?? this.desktopMode,
+      customUserAgent: customUserAgent ?? this.customUserAgent,
+      isIncognito: isIncognito ?? this.isIncognito,
+      isBiometricLocked: isBiometricLocked ?? this.isBiometricLocked,
+      shortcutInstalled: shortcutInstalled ?? this.shortcutInstalled,
+      isFavorite: isFavorite ?? this.isFavorite,
+      lastUsed: identical(lastUsed, _unset)
+          ? this.lastUsed
+          : lastUsed as DateTime?,
+      customDisplayName: customDisplayName ?? this.customDisplayName,
+      customShortName: customShortName ?? this.customShortName,
+      customIconPath: customIconPath ?? this.customIconPath,
+      folderId: folderId ?? this.folderId,
+      category: category ?? this.category,
+      sortOrder: sortOrder ?? this.sortOrder,
+      whitelistedHosts: whitelistedHosts != null
+          ? List<String>.unmodifiable(whitelistedHosts)
+          : this.whitelistedHosts,
+      jsEnabledOverride: identical(jsEnabledOverride, _unset)
+          ? this.jsEnabledOverride
+          : jsEnabledOverride as bool?,
+      cookiesEnabledOverride: identical(cookiesEnabledOverride, _unset)
+          ? this.cookiesEnabledOverride
+          : cookiesEnabledOverride as bool?,
+      thirdPartyCookiesEnabledOverride:
+          identical(thirdPartyCookiesEnabledOverride, _unset)
+          ? this.thirdPartyCookiesEnabledOverride
+          : thirdPartyCookiesEnabledOverride as bool?,
+      desktopModeOverride: identical(desktopModeOverride, _unset)
+          ? this.desktopModeOverride
+          : desktopModeOverride as bool?,
+      shieldEnabledOverride: identical(shieldEnabledOverride, _unset)
+          ? this.shieldEnabledOverride
+          : shieldEnabledOverride as bool?,
+      autoRefreshEnabledOverride: identical(autoRefreshEnabledOverride, _unset)
+          ? this.autoRefreshEnabledOverride
+          : autoRefreshEnabledOverride as bool?,
+      autoRefreshIntervalOverride:
+          identical(autoRefreshIntervalOverride, _unset)
+          ? this.autoRefreshIntervalOverride
+          : autoRefreshIntervalOverride as int?,
+      pinchToZoomEnabledOverride: identical(pinchToZoomEnabledOverride, _unset)
+          ? this.pinchToZoomEnabledOverride
+          : pinchToZoomEnabledOverride as bool?,
+      openLinksExternallyOverride:
+          identical(openLinksExternallyOverride, _unset)
+          ? this.openLinksExternallyOverride
+          : openLinksExternallyOverride as bool?,
+      loadImagesEnabledOverride: identical(loadImagesEnabledOverride, _unset)
+          ? this.loadImagesEnabledOverride
+          : loadImagesEnabledOverride as bool?,
+      httpsOnlyOverride: identical(httpsOnlyOverride, _unset)
+          ? this.httpsOnlyOverride
+          : httpsOnlyOverride as bool?,
+      textZoomOverride: identical(textZoomOverride, _unset)
+          ? this.textZoomOverride
+          : textZoomOverride as int?,
+    );
+  }
 
-    /// Custom User-Agent string. Empty string = use default.
-    @Default('') String customUserAgent,
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'url': url,
+    'name': name,
+    'faviconUrl': faviconUrl,
+    'themeColorHex': themeColorHex,
+    'shieldEnabled': shieldEnabled,
+    'desktopMode': desktopMode,
+    'customUserAgent': customUserAgent,
+    'isIncognito': isIncognito,
+    'isBiometricLocked': isBiometricLocked,
+    'shortcutInstalled': shortcutInstalled,
+    'isFavorite': isFavorite,
+    'lastUsed': lastUsed?.toIso8601String(),
+    'customDisplayName': customDisplayName,
+    'customShortName': customShortName,
+    'customIconPath': customIconPath,
+    'folderId': folderId,
+    'category': category,
+    'sortOrder': sortOrder,
+    'whitelistedHosts': whitelistedHosts,
+    'jsEnabledOverride': jsEnabledOverride,
+    'cookiesEnabledOverride': cookiesEnabledOverride,
+    'thirdPartyCookiesEnabledOverride': thirdPartyCookiesEnabledOverride,
+    'desktopModeOverride': desktopModeOverride,
+    'shieldEnabledOverride': shieldEnabledOverride,
+    'autoRefreshEnabledOverride': autoRefreshEnabledOverride,
+    'autoRefreshIntervalOverride': autoRefreshIntervalOverride,
+    'pinchToZoomEnabledOverride': pinchToZoomEnabledOverride,
+    'openLinksExternallyOverride': openLinksExternallyOverride,
+    'loadImagesEnabledOverride': loadImagesEnabledOverride,
+    'httpsOnlyOverride': httpsOnlyOverride,
+    'textZoomOverride': textZoomOverride,
+  };
 
-    /// Whether this is an Incognito instance â€” storage is wiped on close.
-    @Default(false) bool isIncognito,
+  factory WebApp.fromJson(Map<String, dynamic> json) {
+    DateTime? parsedLastUsed;
+    final rawDate = json['lastUsed'];
+    if (rawDate is String && rawDate.isNotEmpty) {
+      parsedLastUsed = DateTime.tryParse(rawDate);
+    }
 
-    /// Whether the user has pinned this app to the Android home screen.
-    @Default(false) bool shortcutInstalled,
+    final rawWhitelist = json['whitelistedHosts'];
+    final whitelisted = rawWhitelist is List
+        ? List<String>.unmodifiable(rawWhitelist.whereType<String>())
+        : const <String>[];
 
-    /// Whether the user has marked this app as a Favorite.
-    @Default(false) bool isFavorite,
+    return WebApp(
+      id: (json['id'] ?? '').toString(),
+      url: (json['url'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+      faviconUrl: (json['faviconUrl'] as String?) ?? '',
+      themeColorHex: (json['themeColorHex'] as String?) ?? '#6366F1',
+      shieldEnabled: (json['shieldEnabled'] as bool?) ?? true,
+      desktopMode: (json['desktopMode'] as bool?) ?? false,
+      customUserAgent: (json['customUserAgent'] as String?) ?? '',
+      isIncognito: (json['isIncognito'] as bool?) ?? false,
+      isBiometricLocked: (json['isBiometricLocked'] as bool?) ?? false,
+      shortcutInstalled: (json['shortcutInstalled'] as bool?) ?? false,
+      isFavorite: (json['isFavorite'] as bool?) ?? false,
+      lastUsed: parsedLastUsed,
+      customDisplayName: (json['customDisplayName'] as String?) ?? '',
+      customShortName: (json['customShortName'] as String?) ?? '',
+      customIconPath: (json['customIconPath'] as String?) ?? '',
+      folderId: (json['folderId'] as String?) ?? '',
+      category: (json['category'] as String?) ?? '',
+      sortOrder: (json['sortOrder'] as num?)?.toInt() ?? 0,
+      whitelistedHosts: whitelisted,
+      jsEnabledOverride: json['jsEnabledOverride'] as bool?,
+      cookiesEnabledOverride: json['cookiesEnabledOverride'] as bool?,
+      thirdPartyCookiesEnabledOverride:
+          json['thirdPartyCookiesEnabledOverride'] as bool?,
+      desktopModeOverride: json['desktopModeOverride'] as bool?,
+      shieldEnabledOverride: json['shieldEnabledOverride'] as bool?,
+      autoRefreshEnabledOverride: json['autoRefreshEnabledOverride'] as bool?,
+      autoRefreshIntervalOverride: (json['autoRefreshIntervalOverride'] as num?)
+          ?.toInt(),
+      pinchToZoomEnabledOverride: json['pinchToZoomEnabledOverride'] as bool?,
+      openLinksExternallyOverride: json['openLinksExternallyOverride'] as bool?,
+      loadImagesEnabledOverride: json['loadImagesEnabledOverride'] as bool?,
+      httpsOnlyOverride: json['httpsOnlyOverride'] as bool?,
+      textZoomOverride: (json['textZoomOverride'] as num?)?.toInt(),
+    );
+  }
 
-    /// Last time this app was launched. Used for "Recently Used" section.
-    DateTime? lastUsed,
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is WebApp &&
+        other.id == id &&
+        other.url == url &&
+        other.name == name &&
+        other.faviconUrl == faviconUrl &&
+        other.themeColorHex == themeColorHex &&
+        other.shieldEnabled == shieldEnabled &&
+        other.desktopMode == desktopMode &&
+        other.customUserAgent == customUserAgent &&
+        other.isIncognito == isIncognito &&
+        other.isBiometricLocked == isBiometricLocked &&
+        other.shortcutInstalled == shortcutInstalled &&
+        other.isFavorite == isFavorite &&
+        other.lastUsed == lastUsed &&
+        other.customDisplayName == customDisplayName &&
+        other.customShortName == customShortName &&
+        other.customIconPath == customIconPath &&
+        other.folderId == folderId &&
+        other.category == category &&
+        other.sortOrder == sortOrder &&
+        listEquals(other.whitelistedHosts, whitelistedHosts) &&
+        other.jsEnabledOverride == jsEnabledOverride &&
+        other.cookiesEnabledOverride == cookiesEnabledOverride &&
+        other.thirdPartyCookiesEnabledOverride ==
+            thirdPartyCookiesEnabledOverride &&
+        other.desktopModeOverride == desktopModeOverride &&
+        other.shieldEnabledOverride == shieldEnabledOverride &&
+        other.autoRefreshEnabledOverride == autoRefreshEnabledOverride &&
+        other.autoRefreshIntervalOverride == autoRefreshIntervalOverride &&
+        other.pinchToZoomEnabledOverride == pinchToZoomEnabledOverride &&
+        other.openLinksExternallyOverride == openLinksExternallyOverride &&
+        other.loadImagesEnabledOverride == loadImagesEnabledOverride &&
+        other.httpsOnlyOverride == httpsOnlyOverride &&
+        other.textZoomOverride == textZoomOverride;
+  }
 
-    /// Sub-profiles for the same website (e.g. YouTube Personal + YouTube Work).
-    /// The parent WebApp acts as the primary identity.
-    @Default([]) List<WebApp> subProfiles,
-
-    // â”€â”€ Customization (Feature 2) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-    /// Custom display name set by the user. Overrides [name] in the UI when set.
-    /// Empty string = use [name].
-    @Default('') String customDisplayName,
-
-    /// Custom short name shown on app cards. Overrides [name] when set.
-    /// Empty string = use effective display name.
-    @Default('') String customShortName,
-
-    /// Absolute path to a user-selected custom icon image file.
-    /// Empty string = use [faviconUrl].
-    @Default('') String customIconPath,
-
-    // â”€â”€ Organisation (Feature 4) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-    /// ID of the folder this app belongs to. Empty = no folder.
-    @Default('') String folderId,
-
-    /// Predefined or custom category label.
-    /// e.g. "Anime", "Music", "Social", or a user-defined string.
-    @Default('') String category,
-
-    /// Sort order within its section (folder or root). Lower = higher up.
-    @Default(0) int sortOrder,
-
-    // ── Local Settings Overrides ──
-    bool? jsEnabledOverride,
-    bool? cookiesEnabledOverride,
-    bool? thirdPartyCookiesEnabledOverride,
-    bool? desktopModeOverride,
-    bool? shieldEnabledOverride,
-    bool? autoRefreshEnabledOverride,
-    int? autoRefreshIntervalOverride,
-    bool? pinchToZoomEnabledOverride,
-    bool? openLinksExternallyOverride,
-    bool? loadImagesEnabledOverride,
-  }) = _WebApp;
-
-  factory WebApp.fromJson(Map<String, dynamic> json) => _$WebAppFromJson(json);
+  @override
+  int get hashCode => Object.hashAll([
+    id,
+    url,
+    name,
+    faviconUrl,
+    themeColorHex,
+    shieldEnabled,
+    desktopMode,
+    customUserAgent,
+    isIncognito,
+    isBiometricLocked,
+    shortcutInstalled,
+    isFavorite,
+    lastUsed,
+    customDisplayName,
+    customShortName,
+    customIconPath,
+    folderId,
+    category,
+    sortOrder,
+    Object.hashAll(whitelistedHosts),
+    jsEnabledOverride,
+    cookiesEnabledOverride,
+    thirdPartyCookiesEnabledOverride,
+    desktopModeOverride,
+    shieldEnabledOverride,
+    autoRefreshEnabledOverride,
+    autoRefreshIntervalOverride,
+    pinchToZoomEnabledOverride,
+    openLinksExternallyOverride,
+    loadImagesEnabledOverride,
+    httpsOnlyOverride,
+    textZoomOverride,
+  ]);
 }
 
-/// Temporary struct returned by the metadata fetcher during the Add Website flow.
-/// This is NOT persisted â€” it is used to pre-fill the WebApp creation form.
+@immutable
 class WebsiteMetadata {
   final String resolvedUrl;
   final String title;
@@ -117,8 +366,7 @@ class WebsiteMetadata {
     resolvedUrl: '',
     title: '',
     faviconUrl: '',
-    themeColorHex: '',
+    themeColorHex: '#6366F1',
     manifestName: '',
   );
 }
-
