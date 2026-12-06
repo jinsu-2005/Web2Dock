@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
-import '../domain/web_app.dart';
+import '../../../platform/system_channel.dart';
 import '../../settings/domain/app_settings.dart';
 import '../../settings/presentation/app_settings_provider.dart';
+import '../domain/web_app.dart';
 
 class AppSettingsSheet extends ConsumerStatefulWidget {
   final WebApp app;
@@ -28,40 +29,51 @@ class AppSettingsSheet extends ConsumerStatefulWidget {
 }
 
 class _AppSettingsSheetState extends ConsumerState<AppSettingsSheet> {
-  late TextEditingController _nameController;
+  late final TextEditingController _nameController;
+  late final TextEditingController _customUaController;
+  late final TextEditingController _refreshIntervalController;
   late WebApp _app;
+  bool _biometricAvailable = false;
 
   @override
   void initState() {
     super.initState();
     _app = widget.app;
-    _nameController = TextEditingController(text: _app.name);
+    _nameController = TextEditingController(text: _app.effectiveDisplayName);
+    _customUaController = TextEditingController(text: _app.customUserAgent);
+    _refreshIntervalController = TextEditingController(
+      text: _app.autoRefreshIntervalOverride?.toString() ?? '',
+    );
+    SystemChannel.isBiometricAvailable().then((ok) {
+      if (mounted) setState(() => _biometricAvailable = ok);
+    });
   }
 
   @override
   void dispose() {
     _nameController.dispose();
+    _customUaController.dispose();
+    _refreshIntervalController.dispose();
     super.dispose();
   }
 
   void _update(WebApp updated) {
-    setState(() {
-      _app = updated;
-    });
+    setState(() => _app = updated);
     widget.onUpdateApp(updated);
   }
 
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(appSettingsProvider);
-
+    final scheme = Theme.of(context).colorScheme;
     final isJsActive = _app.jsEnabledOverride ?? settings.javascriptEnabled;
+    final currentZoom = _app.textZoomOverride ?? settings.defaultTextZoom;
 
     return Padding(
       padding: EdgeInsets.only(
-        left: 24,
-        right: 24,
-        top: 24,
+        left: 20,
+        right: 20,
+        top: 16,
         bottom: MediaQuery.of(context).viewInsets.bottom + 24,
       ),
       child: SingleChildScrollView(
@@ -69,250 +81,198 @@ class _AppSettingsSheetState extends ConsumerState<AppSettingsSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Handle
             Center(
               child: Container(
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: Colors.white24,
+                  color: scheme.outlineVariant,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
             ),
-            const SizedBox(height: 20),
-
-            // Header
-            const Text(
+            const SizedBox(height: 16),
+            Text(
               'WebApp Settings',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 16),
 
-            // App Name Textfield
-            const Text(
-              'App Name',
-              style: TextStyle(
-                color: Colors.white60,
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
+            TextField(
+              controller: _nameController,
+              decoration: const InputDecoration(
+                labelText: 'Display Name',
+                border: OutlineInputBorder(),
               ),
-            ),
-            const SizedBox(height: 6),
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.05),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-              ),
-              child: TextField(
-                controller: _nameController,
-                style: const TextStyle(color: Colors.white, fontSize: 14),
-                decoration: const InputDecoration(
-                  border: InputBorder.none,
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
+              onChanged: (v) {
+                final trimmed = v.trim();
+                _update(
+                  _app.copyWith(
+                    customDisplayName: trimmed == _app.name ? '' : trimmed,
                   ),
-                  hintText: 'Enter app name',
-                  hintStyle: TextStyle(color: Colors.white30),
-                ),
-                onChanged: (v) {
-                  _update(_app.copyWith(name: v));
-                },
-              ),
+                );
+              },
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
 
-            // Settings toggles card
-            const Text(
-              'Local Configuration Overrides',
-              style: TextStyle(
-                color: Colors.white60,
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
+            // Security & Privacy Quick Toggles
+            if (_biometricAvailable)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                secondary: Icon(Icons.fingerprint_rounded, color: scheme.primary),
+                title: const Text('Biometric App Lock'),
+                subtitle: const Text('Require fingerprint, face, or PIN to open'),
+                value: _app.isBiometricLocked,
+                onChanged: (v) => _update(_app.copyWith(isBiometricLocked: v)),
               ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              secondary: Icon(Icons.visibility_off_outlined, color: scheme.secondary),
+              title: const Text('Incognito Session'),
+              subtitle: const Text('Automatically wipe isolated profile on exit'),
+              value: _app.isIncognito,
+              onChanged: (v) => _update(_app.copyWith(isIncognito: v)),
+            ),
+            const SizedBox(height: 12),
+
+            Text(
+              'PER-APP OVERRIDES',
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: scheme.primary,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.0,
+                  ),
             ),
             const SizedBox(height: 8),
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.04),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-              ),
+            Card(
+              margin: EdgeInsets.zero,
               child: Column(
                 children: [
-                  _OverrideOptionSegmented(
-                    label: '🛡️ WebFuseX Shield',
+                  _OverrideSegmented(
+                    label: 'Web2Dock Shield',
                     currentValue: _app.shieldEnabledOverride,
                     globalValue: settings.adBlockerEnabled,
                     onChanged: (v) => _update(_app.copyWith(shieldEnabledOverride: v)),
                   ),
-                  const Divider(color: Colors.white12, height: 1, indent: 16, endIndent: 16),
-                  _OverrideOptionSegmented(
-                    label: '🖥️ Desktop Mode',
+                  const Divider(height: 1),
+                  _OverrideSegmented(
+                    label: 'Desktop Mode',
                     currentValue: _app.desktopModeOverride,
                     globalValue: settings.defaultMode == AppDefaultMode.desktop,
                     onChanged: (v) => _update(_app.copyWith(desktopModeOverride: v)),
                   ),
-                  const Divider(color: Colors.white12, height: 1, indent: 16, endIndent: 16),
-                  _OverrideOptionSegmented(
-                    label: '⚡ JavaScript',
+                  const Divider(height: 1),
+                  _OverrideSegmented(
+                    label: 'HTTPS-Only Mode',
+                    currentValue: _app.httpsOnlyOverride,
+                    globalValue: settings.httpsOnlyEnabled,
+                    onChanged: (v) => _update(_app.copyWith(httpsOnlyOverride: v)),
+                  ),
+                  const Divider(height: 1),
+                  _OverrideSegmented(
+                    label: 'JavaScript',
                     currentValue: _app.jsEnabledOverride,
                     globalValue: settings.javascriptEnabled,
                     onChanged: (v) => _update(_app.copyWith(jsEnabledOverride: v)),
                   ),
                   if (!isJsActive)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.warning_amber_rounded, color: Colors.orangeAccent, size: 16),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Warning: Disabling JavaScript may break websites, logins, and interactive features.',
-                              style: TextStyle(color: Colors.orangeAccent.withValues(alpha: 0.8), fontSize: 11),
-                            ),
-                          ),
-                        ],
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                      child: Text(
+                        'Disabling JavaScript breaks logins, media players, and most interactive apps.',
+                        style: TextStyle(color: scheme.error, fontSize: 12),
                       ),
                     ),
-                  const Divider(color: Colors.white12, height: 1, indent: 16, endIndent: 16),
-                  _OverrideOptionSegmented(
-                    label: '🍪 Accept Cookies',
+                  const Divider(height: 1),
+                  _OverrideSegmented(
+                    label: 'Accept Cookies',
                     currentValue: _app.cookiesEnabledOverride,
                     globalValue: settings.cookiesEnabled,
                     onChanged: (v) => _update(_app.copyWith(cookiesEnabledOverride: v)),
                   ),
-                  const Divider(color: Colors.white12, height: 1, indent: 16, endIndent: 16),
-                  _OverrideOptionSegmented(
-                    label: '🍪 3rd-Party Cookies',
+                  const Divider(height: 1),
+                  _OverrideSegmented(
+                    label: 'Third-Party Cookies',
                     currentValue: _app.thirdPartyCookiesEnabledOverride,
                     globalValue: settings.thirdPartyCookiesEnabled,
                     onChanged: (v) => _update(_app.copyWith(thirdPartyCookiesEnabledOverride: v)),
                   ),
-                  const Divider(color: Colors.white12, height: 1, indent: 16, endIndent: 16),
-                  _OverrideOptionSegmented(
-                    label: '🔍 Pinch-to-Zoom',
+                  const Divider(height: 1),
+                  _OverrideSegmented(
+                    label: 'Pinch-to-Zoom',
                     currentValue: _app.pinchToZoomEnabledOverride,
                     globalValue: settings.pinchToZoomEnabled,
                     onChanged: (v) => _update(_app.copyWith(pinchToZoomEnabledOverride: v)),
                   ),
-                  const Divider(color: Colors.white12, height: 1, indent: 16, endIndent: 16),
-                  _OverrideOptionSegmented(
-                    label: '🖼️ Load Images',
+                  const Divider(height: 1),
+                  _OverrideSegmented(
+                    label: 'Load Images',
                     currentValue: _app.loadImagesEnabledOverride,
                     globalValue: settings.loadImagesEnabled,
                     onChanged: (v) => _update(_app.copyWith(loadImagesEnabledOverride: v)),
                   ),
-                  const Divider(color: Colors.white12, height: 1, indent: 16, endIndent: 16),
-                  _OverrideOptionSegmented(
-                    label: '🔗 Open Links Externally',
+                  const Divider(height: 1),
+                  _OverrideSegmented(
+                    label: 'Open External Links Outside App',
                     currentValue: _app.openLinksExternallyOverride,
                     globalValue: settings.openLinksExternally,
                     onChanged: (v) => _update(_app.copyWith(openLinksExternallyOverride: v)),
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            // Restore to Default button
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: () {
-                  _update(_app.copyWith(
-                    jsEnabledOverride: null,
-                    cookiesEnabledOverride: null,
-                    thirdPartyCookiesEnabledOverride: null,
-                    desktopModeOverride: null,
-                    shieldEnabledOverride: null,
-                    autoRefreshEnabledOverride: null,
-                    autoRefreshIntervalOverride: null,
-                    pinchToZoomEnabledOverride: null,
-                    openLinksExternallyOverride: null,
-                    loadImagesEnabledOverride: null,
-                  ));
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('All overrides restored to global defaults')),
-                    );
-                  }
-                },
-                icon: const Icon(Icons.restore_rounded, size: 18),
-                label: const Text('Restore to Default'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.orangeAccent,
-                  side: BorderSide(color: Colors.orangeAccent.withValues(alpha: 0.4)),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                ),
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            // Auto Refresh Overrides Card
-            const Text(
-              'Auto Refresh Override',
-              style: TextStyle(
-                color: Colors.white60,
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.04),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-              ),
-              child: Column(
-                children: [
-                  _OverrideOptionSegmented(
-                    label: '🔄 Auto Refresh',
+                  const Divider(height: 1),
+                  _OverrideSegmented(
+                    label: 'Auto Refresh',
                     currentValue: _app.autoRefreshEnabledOverride,
                     globalValue: settings.autoRefreshEnabled,
                     onChanged: (v) => _update(_app.copyWith(autoRefreshEnabledOverride: v)),
                   ),
-                  const SizedBox(height: 12),
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                     child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Refresh Interval', style: TextStyle(color: Colors.white, fontSize: 14)),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            SizedBox(
-                              width: 60,
-                              height: 36,
-                              child: TextField(
-                                keyboardType: TextInputType.number,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(color: Colors.white, fontSize: 13),
-                                decoration: InputDecoration(
-                                  hintText: '${_app.autoRefreshIntervalOverride ?? settings.autoRefreshInterval}',
-                                  hintStyle: const TextStyle(color: Colors.white30),
-                                  contentPadding: EdgeInsets.zero,
-                                  border: const OutlineInputBorder(),
-                                ),
-                                onSubmitted: (v) {
-                                  final interval = int.tryParse(v);
-                                  _update(_app.copyWith(autoRefreshIntervalOverride: interval));
-                                },
-                              ),
+                        const Expanded(child: Text('Refresh Interval (seconds)')),
+                        SizedBox(
+                          width: 84,
+                          child: TextField(
+                            controller: _refreshIntervalController,
+                            keyboardType: TextInputType.number,
+                            textAlign: TextAlign.center,
+                            decoration: InputDecoration(
+                              isDense: true,
+                              hintText: '${settings.autoRefreshInterval}',
+                              border: const OutlineInputBorder(),
                             ),
-                            const SizedBox(width: 8),
-                            const Text('seconds', style: TextStyle(color: Colors.white38, fontSize: 13)),
+                            onSubmitted: (v) {
+                              final parsed = int.tryParse(v.trim());
+                              _update(
+                                _app.copyWith(
+                                  autoRefreshIntervalOverride: parsed?.clamp(5, 3600),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text('Text Zoom'),
+                            Text('$currentZoom%', style: const TextStyle(fontWeight: FontWeight.w600)),
                           ],
+                        ),
+                        Slider(
+                          value: currentZoom.toDouble(),
+                          min: 70,
+                          max: 160,
+                          divisions: 9,
+                          onChanged: (v) => _update(_app.copyWith(textZoomOverride: v.round())),
                         ),
                       ],
                     ),
@@ -320,114 +280,101 @@ class _AppSettingsSheetState extends ConsumerState<AppSettingsSheet> {
                 ],
               ),
             ),
-            const SizedBox(height: 24),
-
-            // Actions
-            const Text(
-              'Actions',
-              style: TextStyle(
-                color: Colors.white60,
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            // Share
-            ListTile(
-              leading: const Icon(
-                Icons.share_rounded,
-                color: Color(0xFF34D399),
-              ),
-              title: const Text(
-                'Share App URL',
-                style: TextStyle(color: Colors.white, fontSize: 14),
-              ),
-              subtitle: Text(
-                _app.url,
-                style: const TextStyle(color: Colors.white38, fontSize: 11),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              onTap: () {
-                Share.share(_app.url, subject: _app.name);
-              },
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            ListTile(
-              leading: const Icon(
-                Icons.edit_outlined,
-                color: Color(0xFF818CF8),
-              ),
-              title: const Text(
-                'Customize App Identity',
-                style: TextStyle(color: Colors.white, fontSize: 14),
-              ),
-              subtitle: const Text(
-                'Change name, short name, or icon',
-                style: TextStyle(color: Colors.white38, fontSize: 11),
-              ),
-              onTap: widget.onCustomize,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            ListTile(
-              leading: const Icon(
-                Icons.add_to_home_screen,
-                color: Colors.amberAccent,
-              ),
-              title: const Text(
-                'Pin Shortcut to Home Screen',
-                style: TextStyle(color: Colors.white, fontSize: 14),
-              ),
-              subtitle: const Text(
-                'Add launcher icon shortcut',
-                style: TextStyle(color: Colors.white38, fontSize: 11),
-              ),
-              onTap: widget.onPinShortcut,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            ListTile(
-              leading: const Icon(
-                Icons.cleaning_services,
-                color: Colors.blueAccent,
-              ),
-              title: const Text(
-                'Clear Storage & Cookies',
-                style: TextStyle(color: Colors.white, fontSize: 14),
-              ),
-              subtitle: const Text(
-                'Clear isolated cache data',
-                style: TextStyle(color: Colors.white38, fontSize: 11),
-              ),
-              onTap: widget.onClearData,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            ListTile(
-              leading: const Icon(
-                Icons.delete_outline,
-                color: Colors.redAccent,
-              ),
-              title: const Text(
-                'Uninstall App',
-                style: TextStyle(color: Colors.redAccent, fontSize: 14),
-              ),
-              subtitle: const Text(
-                'Remove completely from library',
-                style: TextStyle(color: Colors.white38, fontSize: 11),
-              ),
-              onTap: widget.onUninstall,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
             const SizedBox(height: 12),
+
+            // Per-app Custom User-Agent
+            TextField(
+              controller: _customUaController,
+              decoration: const InputDecoration(
+                labelText: 'Custom User-Agent (optional)',
+                hintText: 'Leave blank to inherit global UA',
+                border: OutlineInputBorder(),
+              ),
+              onSubmitted: (v) => _update(_app.copyWith(customUserAgent: v.trim())),
+            ),
+            const SizedBox(height: 10),
+
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () {
+                  _customUaController.clear();
+                  _refreshIntervalController.clear();
+                  _update(
+                    _app.copyWith(
+                      customUserAgent: '',
+                      jsEnabledOverride: null,
+                      cookiesEnabledOverride: null,
+                      thirdPartyCookiesEnabledOverride: null,
+                      desktopModeOverride: null,
+                      shieldEnabledOverride: null,
+                      autoRefreshEnabledOverride: null,
+                      autoRefreshIntervalOverride: null,
+                      pinchToZoomEnabledOverride: null,
+                      openLinksExternallyOverride: null,
+                      loadImagesEnabledOverride: null,
+                      httpsOnlyOverride: null,
+                      textZoomOverride: null,
+                    ),
+                  );
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Restored all per-app overrides to global defaults.')),
+                  );
+                },
+                icon: const Icon(Icons.restore_rounded),
+                label: const Text('Restore Global Defaults'),
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            Text(
+              'ACTIONS',
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: scheme.primary,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.0,
+                  ),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.share_rounded),
+              title: const Text('Share URL'),
+              subtitle: Text(_app.url, maxLines: 1, overflow: TextOverflow.ellipsis),
+              onTap: () {
+                SharePlus.instance.share(
+                  ShareParams(
+                    uri: Uri.tryParse(_app.url),
+                    text: _app.url,
+                    subject: _app.effectiveDisplayName,
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.edit_outlined),
+              title: const Text('Customize Icon & Identity'),
+              onTap: widget.onCustomize,
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.add_to_home_screen_rounded),
+              title: const Text('Pin Shortcut to Home Screen'),
+              onTap: widget.onPinShortcut,
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.cleaning_services_outlined),
+              title: const Text('Clear Isolated Storage & Cookies'),
+              subtitle: const Text('Deletes cookies, cache, and local storage for this app only'),
+              onTap: widget.onClearData,
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.delete_outline_rounded, color: scheme.error),
+              title: Text('Uninstall App', style: TextStyle(color: scheme.error)),
+              onTap: widget.onUninstall,
+            ),
           ],
         ),
       ),
@@ -435,13 +382,13 @@ class _AppSettingsSheetState extends ConsumerState<AppSettingsSheet> {
   }
 }
 
-class _OverrideOptionSegmented extends StatelessWidget {
+class _OverrideSegmented extends StatelessWidget {
   final String label;
   final bool? currentValue;
   final bool globalValue;
   final ValueChanged<bool?> onChanged;
 
-  const _OverrideOptionSegmented({
+  const _OverrideSegmented({
     required this.label,
     required this.currentValue,
     required this.globalValue,
@@ -451,48 +398,28 @@ class _OverrideOptionSegmented extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500),
-          ),
+          Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
           const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
             child: SegmentedButton<bool?>(
-              style: SegmentedButton.styleFrom(
-                backgroundColor: Colors.transparent,
-                foregroundColor: Colors.white54,
-                selectedForegroundColor: Colors.white,
-                selectedBackgroundColor: const Color(0xFF6366F1).withValues(alpha: 0.3),
-                side: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-              ),
+              showSelectedIcon: false,
               segments: [
                 ButtonSegment<bool?>(
                   value: null,
                   label: FittedBox(child: Text('Inherit (${globalValue ? "On" : "Off"})')),
                 ),
-                const ButtonSegment<bool?>(
-                  value: true,
-                  label: FittedBox(child: Text('On')),
-                ),
-                const ButtonSegment<bool?>(
-                  value: false,
-                  label: FittedBox(child: Text('Off')),
-                ),
+                const ButtonSegment<bool?>(value: true, label: Text('On')),
+                const ButtonSegment<bool?>(value: false, label: Text('Off')),
               ],
               selected: {currentValue},
-              onSelectionChanged: (set) {
-                if (set.isNotEmpty) {
-                  onChanged(set.first);
-                }
+              onSelectionChanged: (s) {
+                if (s.isNotEmpty) onChanged(s.first);
               },
-              showSelectedIcon: false,
             ),
           ),
         ],

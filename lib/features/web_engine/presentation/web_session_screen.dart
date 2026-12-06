@@ -1,27 +1,28 @@
-
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../website_app/domain/web_app.dart';
-import '../../website_app/presentation/web_app_provider.dart';
-import '../../web_engine/presentation/web_engine_view.dart';
+import 'package:share_plus/share_plus.dart';
+import '../../../core/color_utils.dart';
+import '../../../core/widgets/app_icon_avatar.dart';
 import '../../../platform/shortcut_channel.dart';
+import '../../../platform/storage_channel.dart';
+import '../../../platform/system_channel.dart';
 import '../../../platform/web_engine_channel.dart';
-import '../../website_app/presentation/app_settings_sheet.dart';
+import '../../settings/domain/app_settings.dart';
 import '../../settings/presentation/app_settings_provider.dart';
 import '../../settings/presentation/permissions_provider.dart';
+import '../../website_app/domain/web_app.dart';
+import '../../website_app/presentation/app_settings_sheet.dart';
+import '../../website_app/presentation/web_app_provider.dart';
+import '../../website_library/presentation/default_library_provider.dart';
 import '../../website_onboarding/presentation/edit_website_screen.dart';
+import 'blocked_requests_sheet.dart';
+import 'web_engine_view.dart';
 
-/// The Web Session Screen ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â renders a website as if it were a native app.
-///
-/// DESIGN PRINCIPLES:
-///   - NO permanent address bar (the website IS the app)
-///   - NO browser tabs
-///   - NO omnibox as primary UI
-///   - Minimal status row at top (favicon + app name only)
-///   - Browser controls are HIDDEN and revealed only by sliding the top bar down
+/// Renders any installed WebApp (or catalog preview via `preview_<id>`) as a
+/// standalone native-like app experience with a single mounted WebView instance.
 class WebSessionScreen extends ConsumerStatefulWidget {
   final String appId;
 
@@ -33,60 +34,99 @@ class WebSessionScreen extends ConsumerStatefulWidget {
 
 class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-
-  String _currentSettingsHash = '';
-  GlobalKey _webViewKey = GlobalKey();
-
-  GlobalKey _getWebViewKey(String settingsHash) {
-    final fullHash = '${settingsHash}_$_crashRecoveryCount';
-    if (fullHash != _currentSettingsHash) {
-      _currentSettingsHash = fullHash;
-      _webViewKey = GlobalKey();
-    }
-    return _webViewKey;
-  }
-
-  late AnimationController _drawerCtrl;
-  late Animation<double> _drawerAnim;
+  late final AnimationController _drawerCtrl;
+  late final Animation<double> _drawerAnim;
+  final _urlController = TextEditingController();
+  final _findController = TextEditingController();
 
   bool _controlsVisible = false;
-  String? _currentUrl;
-  final _urlController = TextEditingController();
+  bool _findBarVisible = false;
+  int _findActiveMatch = 0;
+  int _findTotalMatches = 0;
 
+  String? _currentUrl;
+  String? _pageTitle;
+  int _progress = 0;
   bool _isLoading = true;
-  double _splashOpacity = 1.0;
+  bool _showSplash = true;
   int _blockedCount = 0;
   bool _isFullscreen = false;
+  bool _isInPiP = false;
   bool _canGoBack = false;
+  bool _canGoForward = false;
   int _crashRecoveryCount = 0;
+  WebLoadError? _loadError;
+
+  // Biometric gate
+  bool _biometricUnlocked = false;
+  bool _biometricAuthenticating = false;
 
   Timer? _refreshTimer;
+  Timer? _splashSafeguardTimer;
   WebEngineChannel? _channel;
 
-  static const _platformChannel = MethodChannel('com.webnest/pip');
+  bool get _isPreviewSession => widget.appId.startsWith('preview_');
+
+  WebApp? _resolveApp() {
+    if (_isPreviewSession) {
+      final catalogId = widget.appId.replaceFirst('preview_', '');
+      final item = ref.read(catalogNotifierProvider.notifier).findById(catalogId);
+      if (item == null) return null;
+      return WebApp(
+        id: 'preview_$catalogId',
+        url: item.metadata.resolvedUrl,
+        name: item.config.nameOverride ?? item.metadata.title,
+        faviconUrl: item.config.faviconOverride ?? item.metadata.faviconUrl,
+        themeColorHex: item.metadata.themeColorHex,
+        isIncognito: true,
+        category: item.config.categoryId,
+      );
+    }
+    return ref.read(webAppNotifierProvider.notifier).findById(widget.appId);
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+
     _drawerCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 250),
+      duration: const Duration(milliseconds: 220),
     );
-    _drawerAnim = CurvedAnimation(
-      parent: _drawerCtrl,
-      curve: Curves.easeOutCubic,
-    );
+    _drawerAnim = CurvedAnimation(parent: _drawerCtrl, curve: Curves.easeOutCubic);
+
+    SystemChannel.setPiPListener((inPiP) {
+      if (mounted) {
+        setState(() {
+          _isInPiP = inPiP;
+          if (inPiP) {
+            _controlsVisible = false;
+            _findBarVisible = false;
+          }
+        });
+      }
+    });
+
+    // Safeguard: never leave splash screen stuck forever on slow or failing sites
+    _splashSafeguardTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted && _showSplash) {
+        setState(() => _showSplash = false);
+      }
+    });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final appState = ref.read(webAppNotifierProvider);
-      final app = appState.apps.firstWhere(
-        (a) => a.id == widget.appId,
-        orElse: () => const WebApp(id: '', url: '', name: ''),
-      );
-      if (app.id.isNotEmpty) {
-        _urlController.text = app.url;
-        _updateTaskDescription(app);
+      final app = _resolveApp();
+      if (app == null) return;
+      _urlController.text = app.url;
+      _updateTaskDescription(app);
+      if (!_isPreviewSession) {
+        ref.read(appSettingsProvider.notifier).setLastActiveAppId(app.id);
+      }
+      if (app.isBiometricLocked) {
+        _triggerBiometricUnlock(app);
+      } else {
+        setState(() => _biometricUnlocked = true);
       }
       _startTimer();
     });
@@ -94,12 +134,29 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
 
   @override
   void dispose() {
+    SystemChannel.setPiPListener(null);
     WidgetsBinding.instance.removeObserver(this);
     _stopTimer();
+    _splashSafeguardTimer?.cancel();
     _resetTaskDescription();
     _drawerCtrl.dispose();
     _urlController.dispose();
+    _findController.dispose();
     super.dispose();
+  }
+
+  Future<void> _triggerBiometricUnlock(WebApp app) async {
+    if (_biometricAuthenticating) return;
+    setState(() => _biometricAuthenticating = true);
+    final ok = await SystemChannel.authenticateBiometric(
+      title: 'Unlock ${app.effectiveDisplayName}',
+      subtitle: 'Verify your identity to open this WebApp',
+    );
+    if (!mounted) return;
+    setState(() {
+      _biometricAuthenticating = false;
+      _biometricUnlocked = ok;
+    });
   }
 
   @override
@@ -109,27 +166,21 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
       _channel?.resume();
     } else if (state == AppLifecycleState.paused) {
       _stopTimer();
+      // Native Web2DockEngineView respects backgroundPlaybackEnabled & PiP automatically
       _channel?.pause();
-    } else {
-      _stopTimer();
     }
   }
 
   void _startTimer() {
     _stopTimer();
-    final appState = ref.read(webAppNotifierProvider);
+    final app = _resolveApp();
+    if (app == null) return;
     final settings = ref.read(appSettingsProvider);
-    final app = appState.apps.firstWhere(
-      (a) => a.id == widget.appId,
-      orElse: () => const WebApp(id: '', url: '', name: ''),
-    );
-    if (app.id.isEmpty) return;
-
-    final autoRefreshEnabled = app.autoRefreshEnabledOverride ?? settings.autoRefreshEnabled;
+    final enabled = app.autoRefreshEnabledOverride ?? settings.autoRefreshEnabled;
     final interval = app.autoRefreshIntervalOverride ?? settings.autoRefreshInterval;
 
-    if (autoRefreshEnabled && interval > 0) {
-      _refreshTimer = Timer.periodic(Duration(seconds: interval), (timer) {
+    if (enabled && interval >= 5) {
+      _refreshTimer = Timer.periodic(Duration(seconds: interval), (_) {
         if (mounted && !_isLoading) {
           _channel?.reload();
         }
@@ -143,26 +194,24 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
   }
 
   void _updateTaskDescription(WebApp app) {
-    _platformChannel.invokeMethod('updateTaskDescription', {
-      'label': app.name,
-      'themeColor': app.themeColorHex,
-      'faviconUrl': app.faviconUrl,
-    });
+    SystemChannel.updateTaskDescription(
+      label: app.effectiveDisplayName,
+      themeColor: app.themeColorHex,
+      faviconUrl: app.faviconUrl,
+      customIconPath: app.customIconPath,
+    );
   }
 
   void _resetTaskDescription() {
-    _platformChannel.invokeMethod('updateTaskDescription', {
-      'label': 'WebFuseX',
-      'themeColor': '#6366F1',
-      'faviconUrl': '',
-    });
+    SystemChannel.updateTaskDescription(
+      label: 'Web2Dock',
+      themeColor: '#6366F1',
+    );
   }
 
   void _toggleControls() {
     if (_controlsVisible) {
-      _drawerCtrl.reverse().then((_) {
-        setState(() => _controlsVisible = false);
-      });
+      _hideControls();
     } else {
       setState(() => _controlsVisible = true);
       _drawerCtrl.forward();
@@ -170,134 +219,178 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
   }
 
   void _hideControls() {
-    if (_controlsVisible) {
-      _drawerCtrl.reverse().then((_) {
-        setState(() => _controlsVisible = false);
-      });
-    }
+    if (!_controlsVisible) return;
+    _drawerCtrl.reverse().then((_) {
+      if (mounted) setState(() => _controlsVisible = false);
+    });
   }
 
-  void _navigateTo(String rawUrl) {
-    String url = rawUrl.trim();
-    if (url.isEmpty) return;
+  void _openFindBar() {
+    _hideControls();
+    setState(() {
+      _findBarVisible = true;
+      _findActiveMatch = 0;
+      _findTotalMatches = 0;
+    });
+  }
 
-    final isUrl =
-        url.contains('.') &&
-        !url.contains(' ') &&
-        (url.startsWith('http') || Uri.tryParse(url)?.hasAuthority == true);
+  void _closeFindBar() {
+    _channel?.clearMatches();
+    _findController.clear();
+    setState(() {
+      _findBarVisible = false;
+      _findActiveMatch = 0;
+      _findTotalMatches = 0;
+    });
+  }
 
-    if (!isUrl) {
-      url = 'https://www.google.com/search?q=${Uri.encodeComponent(url)}';
-    } else if (!url.startsWith('http')) {
-      url = 'https://$url';
+  /// Properly loads the entered URL or DuckDuckGo/Google search query inside the WebView.
+  void _navigateTo(String rawInput) {
+    var input = rawInput.trim();
+    if (input.isEmpty) return;
+
+    final looksLikeUrl = !input.contains(' ') &&
+        (input.startsWith('http://') ||
+            input.startsWith('https://') ||
+            input.contains('.'));
+
+    if (!looksLikeUrl) {
+      input = 'https://duckduckgo.com/?q=${Uri.encodeComponent(input)}';
+    } else if (!input.startsWith('http://') && !input.startsWith('https://')) {
+      input = 'https://$input';
     }
 
     setState(() {
-      _currentUrl = url;
-      _urlController.text = url;
+      _currentUrl = input;
+      _urlController.text = input;
+      _loadError = null;
+      _isLoading = true;
     });
+    _channel?.loadUrl(input);
     _hideControls();
     FocusScope.of(context).unfocus();
   }
 
-  void _enterPip() {
-    _platformChannel.invokeMethod('enterPiP');
-  }
-
-  void _toggleShield(WebApp app) {
-    final updated = app.copyWith(shieldEnabled: !app.shieldEnabled);
+  void _toggleShield(WebApp app, AppSettings settings) {
+    if (_isPreviewSession) return;
+    final currentEffective =
+        settings.adBlockerEnabled && (app.shieldEnabledOverride ?? app.shieldEnabled);
+    final updated = app.copyWith(shieldEnabledOverride: !currentEffective);
     ref.read(webAppNotifierProvider.notifier).updateApp(updated);
   }
 
-  void _toggleDesktopMode(WebApp app) {
-    final updated = app.copyWith(desktopMode: !app.desktopMode);
+  void _toggleDesktopMode(WebApp app, AppSettings settings) {
+    if (_isPreviewSession) return;
+    final currentEffective = app.desktopModeOverride ??
+        (app.desktopMode || settings.defaultMode == AppDefaultMode.desktop);
+    final updated = app.copyWith(desktopModeOverride: !currentEffective);
     ref.read(webAppNotifierProvider.notifier).updateApp(updated);
   }
 
-  void _sharePage(WebApp app, String currentUrl) {
-    _platformChannel.invokeMethod('shareUrl', {
-      'url': currentUrl,
-      'title': app.name,
-    });
+  void _adjustTextZoom(WebApp app, AppSettings settings, int delta) {
+    if (_isPreviewSession) return;
+    final current = app.textZoomOverride ?? settings.defaultTextZoom;
+    final next = (current + delta).clamp(70, 160);
+    ref.read(webAppNotifierProvider.notifier).updateApp(
+          app.copyWith(textZoomOverride: next),
+        );
   }
 
-  void _showAppSettings(BuildContext context, WebApp app) {
+  void _openBlockedLog(WebApp app, AppSettings settings) {
+    final ch = _channel;
+    if (ch == null) return;
+    _hideControls();
+    final effectiveShield =
+        settings.adBlockerEnabled && (app.shieldEnabledOverride ?? app.shieldEnabled);
+    final mergedWhitelist = {...settings.whitelistedHosts, ...app.whitelistedHosts}.toList();
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF1E293B),
+      backgroundColor: Colors.transparent,
+      builder: (_) => BlockedRequestsSheet(
+        channel: ch,
+        shieldEnabled: effectiveShield,
+        whitelistedHosts: mergedWhitelist,
+        onToggleShield: (enabled) {
+          if (!_isPreviewSession) {
+            ref.read(webAppNotifierProvider.notifier).updateApp(
+                  app.copyWith(shieldEnabledOverride: enabled),
+                );
+          } else {
+            ch.updateSettings(shieldEnabled: enabled);
+          }
+        },
+        onWhitelistHost: (host) {
+          if (!_isPreviewSession) {
+            ref.read(webAppNotifierProvider.notifier).addAppWhitelistedHost(app.id, host);
+          }
+          ch.addWhitelistHost(host);
+        },
+        onRemoveWhitelistedHost: (host) {
+          if (!_isPreviewSession) {
+            ref.read(webAppNotifierProvider.notifier).removeAppWhitelistedHost(app.id, host);
+          }
+          ref.read(appSettingsProvider.notifier).removeWhitelistedHost(host);
+          ch.removeWhitelistHost(host);
+        },
+      ),
+    );
+  }
+
+  void _showAppSettings(BuildContext context, WebApp app) {
+    if (_isPreviewSession) return;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => AppSettingsSheet(
         app: app,
         onUpdateApp: (updated) {
           ref.read(webAppNotifierProvider.notifier).updateApp(updated);
-          if (updated.name != app.name) {
+          if (updated.effectiveDisplayName != app.effectiveDisplayName) {
             _updateTaskDescription(updated);
           }
-          // Restart timer if auto refresh interval or enabled overrides changed
           _startTimer();
         },
         onPinShortcut: () async {
           Navigator.pop(ctx);
           final status = await ShortcutChannel.pinShortcut(
             appId: app.id,
-            appName: app.name,
+            appName: app.effectiveDisplayName,
             themeColor: app.themeColorHex,
             faviconUrl: app.faviconUrl,
+            customIconPath: app.customIconPath,
           );
           if (status == 'SUCCESS') {
-            ref
-                .read(webAppNotifierProvider.notifier)
-                .markShortcutInstalled(app.id);
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    'Pin request sent for "${app.name}". Check your launcher.',
-                  ),
-                  backgroundColor: const Color(0xFF6366F1),
-                ),
-              );
-            }
-          } else {
-            if (context.mounted) {
-              showDialog(
-                context: context,
-                builder: (dCtx) => AlertDialog(
-                  backgroundColor: const Color(0xFF1E293B),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  title: const Text(
-                    'Shortcut Pinning Failed',
-                    style: TextStyle(color: Colors.white),
-                  ),
-                  content: Text(
-                    _getShortcutErrorExplanation(status, app.name),
-                    style: const TextStyle(color: Colors.white70),
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(dCtx),
-                      child: const Text(
-                        'OK',
-                        style: TextStyle(color: Color(0xFF6366F1)),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }
+            await ref.read(webAppNotifierProvider.notifier).markShortcutInstalled(app.id);
           }
-        },
-        onClearData: () {
-          Navigator.pop(ctx);
+          if (!context.mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Website storage and cookies have been cleared.'),
-              backgroundColor: Color(0xFF6366F1),
+            SnackBar(
+              content: Text(
+                status == 'SUCCESS'
+                    ? 'Pinned "${app.effectiveDisplayName}" to home screen.'
+                    : 'Could not pin shortcut ($status).',
+              ),
+            ),
+          );
+        },
+        onClearData: () async {
+          Navigator.pop(ctx);
+          final ok = await StorageChannel.clearProfileData(app.id);
+          _channel?.reload();
+          if (!context.mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                ok
+                    ? 'Isolated storage, cookies, and cache cleared for ${app.effectiveDisplayName}.'
+                    : 'Could not clear browsing data.',
+              ),
             ),
           );
         },
@@ -308,9 +401,7 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
         onCustomize: () {
           Navigator.pop(ctx);
           Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => EditWebsiteScreen(app: app),
-            ),
+            MaterialPageRoute(builder: (_) => EditWebsiteScreen(app: app)),
           );
         },
       ),
@@ -321,73 +412,47 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E293B),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          'Uninstall App',
-          style: TextStyle(color: Colors.white),
-        ),
+        title: const Text('Uninstall App'),
         content: Text(
-          'Uninstall "${app.name}" and remove it from WebFuseX? '
-          'This will delete its shortcuts and permanently clear all its isolated storage.',
-          style: const TextStyle(color: Colors.white70),
+          'Remove "${app.effectiveDisplayName}" from Web2Dock? '
+          'Its isolated WebKit profile, cookies, and shortcut will be cleared.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text(
-              'Cancel',
-              style: TextStyle(color: Colors.white54),
-            ),
+            child: const Text('Cancel'),
           ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              ref.read(webAppNotifierProvider.notifier).removeApp(app.id);
-              GoRouter.of(context).go('/');
-            },
-            child: const Text(
-              'Uninstall',
-              style: TextStyle(color: Colors.redAccent),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
             ),
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await ref.read(webAppNotifierProvider.notifier).removeApp(app.id);
+              if (context.mounted) context.go('/');
+            },
+            child: const Text('Uninstall'),
           ),
         ],
       ),
     );
   }
 
-  String _getShortcutErrorExplanation(String status, String appName) {
-    if (status == 'NOT_SUPPORTED') {
-      return 'Your launcher or device does not support pinning home screen shortcuts. '
-          'You can still launch "$appName" directly from the WebFuseX Library.';
-    } else if (status == 'FAILED') {
-      return 'The system launcher rejected the pinning request. '
-          'Please verify launcher permissions or retry later from app settings.';
-    } else if (status.startsWith('ERROR_')) {
-      final errorDetail = status.replaceFirst('ERROR_', '');
-      return 'An unexpected error occurred during shortcut creation: $errorDetail\n\n'
-          'You can retry later from the app settings.';
-    }
-    return 'Could not create home screen shortcut (Status: $status). '
-        'You can retry pinning it later from app settings.';
-  }
-
   Future<bool> _showPermissionDialog(String origin, String resource) async {
     final result = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E293B),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text('$resource Permission', style: const TextStyle(color: Colors.white)),
-        content: Text('"$origin" wants to use your $resource.', style: const TextStyle(color: Colors.white70)),
+        title: Text('$resource Permission'),
+        content: Text('"$origin" is requesting access to your $resource.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Deny', style: TextStyle(color: Colors.redAccent)),
+            child: const Text('Deny'),
           ),
-          TextButton(
+          FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Allow', style: TextStyle(color: Colors.blueAccent)),
+            child: const Text('Allow'),
           ),
         ],
       ),
@@ -395,330 +460,495 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
     return result ?? false;
   }
 
+  /// Unified back-navigation priority:
+  /// 1. Exit Fullscreen Video -> 2. Close Find Bar -> 3. Close Control Drawer
+  /// -> 4. WebView Back -> 5. Return to Library / System Exit
+  Future<void> _handleBackPress() async {
+    if (_isFullscreen) {
+      await _channel?.exitFullscreen();
+      return;
+    }
+    if (_findBarVisible) {
+      _closeFindBar();
+      return;
+    }
+    if (_controlsVisible) {
+      _hideControls();
+      return;
+    }
+    if (_canGoBack && _channel != null) {
+      final wentBack = await _channel!.goBack();
+      if (wentBack) return;
+      if (mounted) setState(() => _canGoBack = false);
+    }
+    if (!mounted) return;
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    } else {
+      SystemNavigator.pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final appState = ref.watch(webAppNotifierProvider);
     final settings = ref.watch(appSettingsProvider);
-    final app = appState.apps.firstWhere(
-      (a) => a.id == widget.appId,
-      orElse: () => const WebApp(id: '', url: '', name: 'Unknown'),
-    );
+    final libraryState = ref.watch(webAppNotifierProvider);
+    final scheme = Theme.of(context).colorScheme;
 
-    if (app.id.isEmpty) {
-      return const Scaffold(
-        backgroundColor: Color(0xFF0F172A),
+    WebApp? app;
+    if (_isPreviewSession) {
+      app = _resolveApp();
+    } else {
+      for (final a in libraryState.apps) {
+        if (a.id == widget.appId) {
+          app = a;
+          break;
+        }
+      }
+    }
+
+    if (app == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Web2Dock')),
         body: Center(
-          child: Text('App not found', style: TextStyle(color: Colors.white54)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.web_asset_off_rounded, size: 56, color: scheme.onSurfaceVariant),
+              const SizedBox(height: 12),
+              const Text('This WebApp is no longer installed.'),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: () => context.go('/'),
+                child: const Text('Go to Library'),
+              ),
+            ],
+          ),
         ),
       );
     }
 
-    final themeColor = _parseColor(app.themeColorHex);
-    final sessionUrl = _currentUrl ?? app.url;
-    final isShortcutMode = !Navigator.of(context).canPop();
+    final currentApp = app;
+    final themeColor = parseHexColor(currentApp.themeColorHex);
+    final sessionUrl = _currentUrl ?? currentApp.url;
 
-    // Fullscreen: bare scaffold with no system UI
-    if (_isFullscreen) {
-      return PopScope(
-        canPop: !_canGoBack,
-        onPopInvokedWithResult: (didPop, result) {
-          if (didPop) return;
-          if (_canGoBack) {
-            final navigator = Navigator.of(context);
-            _channel?.goBack().then((success) {
-              if (mounted && success == false) {
-                setState(() => _canGoBack = false);
-                if (navigator.canPop()) {
-                  navigator.pop();
-                }
-              }
-            });
-          }
-        },
-        child: Scaffold(
+    // Effective settings (global + per-app overrides)
+    final effectiveShield = settings.adBlockerEnabled &&
+        (currentApp.shieldEnabledOverride ?? currentApp.shieldEnabled);
+    final effectiveDesktop = currentApp.desktopModeOverride ??
+        (currentApp.desktopMode || settings.defaultMode == AppDefaultMode.desktop);
+    final effectiveJs = currentApp.jsEnabledOverride ?? settings.javascriptEnabled;
+    final effectiveCookies = currentApp.cookiesEnabledOverride ?? settings.cookiesEnabled;
+    final effective3pCookies =
+        currentApp.thirdPartyCookiesEnabledOverride ?? settings.thirdPartyCookiesEnabled;
+    final effectiveZoom = currentApp.pinchToZoomEnabledOverride ?? settings.pinchToZoomEnabled;
+    final effectiveExternal =
+        currentApp.openLinksExternallyOverride ?? settings.openLinksExternally;
+    final effectiveImages = currentApp.loadImagesEnabledOverride ?? settings.loadImagesEnabled;
+    final effectiveHttpsOnly = currentApp.httpsOnlyOverride ?? settings.httpsOnlyEnabled;
+    final effectiveTextZoom = currentApp.textZoomOverride ?? settings.defaultTextZoom;
+    final effectiveCustomUa = currentApp.customUserAgent.isNotEmpty
+        ? currentApp.customUserAgent
+        : (settings.userAgentMode == UserAgentMode.custom ? settings.customUserAgent : '');
+    final mergedWhitelist = <String>{
+      ...settings.whitelistedHosts,
+      ...currentApp.whitelistedHosts,
+    }.toList();
+
+    final isShortcutMode = !Navigator.of(context).canPop();
+    final shouldInterceptPop = _isFullscreen || _findBarVisible || _controlsVisible || _canGoBack;
+
+    // Biometric lock gate
+    if (currentApp.isBiometricLocked && !_biometricUnlocked) {
+      return Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AppIconAvatar(
+                  faviconUrl: currentApp.faviconUrl,
+                  customIconPath: currentApp.customIconPath,
+                  themeColor: themeColor,
+                  size: 76,
+                  borderRadius: 20,
+                  fallbackLabel: currentApp.effectiveDisplayName,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  '${currentApp.effectiveDisplayName} is Locked',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Authenticate with biometrics or device PIN to open this app.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: scheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  onPressed: _biometricAuthenticating
+                      ? null
+                      : () => _triggerBiometricUnlock(currentApp),
+                  icon: const Icon(Icons.fingerprint_rounded),
+                  label: const Text('Unlock'),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () =>
+                      Navigator.of(context).canPop() ? context.pop() : context.go('/'),
+                  child: const Text('Back to Library'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return PopScope(
+      canPop: !shouldInterceptPop,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _handleBackPress();
+      },
+      child: Scaffold(
         backgroundColor: Colors.black,
-        body: Stack(
-          children: [
-            Positioned.fill(
-              child: GestureDetector(
-                onTap: _controlsVisible ? _hideControls : null,
+        body: SafeArea(
+          top: !_isFullscreen && !_isInPiP,
+          bottom: !_isFullscreen && !_isInPiP,
+          child: Stack(
+            children: [
+              // Single mounted WebEngineView — never destroyed on fullscreen or setting changes!
+              Positioned.fill(
                 child: WebEngineView(
-                  key: _getWebViewKey(
-                    '${app.shieldEnabledOverride ?? app.shieldEnabled}_'
-                    '${app.desktopModeOverride ?? app.desktopMode}_'
-                    '${app.jsEnabledOverride ?? settings.javascriptEnabled}_'
-                    '${app.cookiesEnabledOverride ?? settings.cookiesEnabled}_'
-                    '${app.thirdPartyCookiesEnabledOverride ?? settings.thirdPartyCookiesEnabled}_'
-                    '${app.pinchToZoomEnabledOverride ?? settings.pinchToZoomEnabled}_'
-                    '${app.openLinksExternallyOverride ?? settings.openLinksExternally}_'
-                    '${app.loadImagesEnabledOverride ?? settings.loadImagesEnabled}_'
-                    '${settings.hardwareAccelerationEnabled}'
-                  ),
-                  initialUrl: sessionUrl,
-                  profileId: app.id,
-                  shieldEnabled: app.shieldEnabledOverride ?? app.shieldEnabled,
-                  desktopMode: app.desktopModeOverride ?? (app.desktopMode || settings.defaultMode.name == 'desktop'),
-                  jsEnabled: app.jsEnabledOverride ?? settings.javascriptEnabled,
-                  cookiesEnabled: app.cookiesEnabledOverride ?? settings.cookiesEnabled,
-                  thirdPartyCookiesEnabled: app.thirdPartyCookiesEnabledOverride ?? settings.thirdPartyCookiesEnabled,
+                  key: ValueKey('${currentApp.id}_${settings.hardwareAccelerationEnabled}_$_crashRecoveryCount'),
+                  initialUrl: currentApp.url,
+                  profileId: currentApp.id,
+                  isIncognito: currentApp.isIncognito,
+                  shieldEnabled: effectiveShield,
+                  desktopMode: effectiveDesktop,
+                  jsEnabled: effectiveJs,
+                  cookiesEnabled: effectiveCookies,
+                  thirdPartyCookiesEnabled: effective3pCookies,
                   hardwareAccelerationEnabled: settings.hardwareAccelerationEnabled,
                   forceDarkMode: settings.forceDarkModeForWebsites,
                   popupBlockingEnabled: settings.popupBlockingEnabled,
-                  backgroundPlaybackEnabled: settings.backgroundPlaybackEnabled,
-                  customUserAgent: settings.userAgentMode.name == 'custom' ? settings.customUserAgent : '',
-                  pinchToZoomEnabled: app.pinchToZoomEnabledOverride ?? settings.pinchToZoomEnabled,
-                  openLinksExternally: app.openLinksExternallyOverride ?? settings.openLinksExternally,
-                  loadImagesEnabled: app.loadImagesEnabledOverride ?? settings.loadImagesEnabled,
+                  customUserAgent: effectiveCustomUa,
+                  userAgentMode: settings.userAgentMode.name,
+                  pinchToZoomEnabled: effectiveZoom,
+                  openLinksExternally: effectiveExternal,
+                  loadImagesEnabled: effectiveImages,
                   twoFingerReloadEnabled: settings.twoFingerReloadEnabled,
-
+                  backgroundPlaybackEnabled: settings.backgroundPlaybackEnabled,
+                  httpsOnlyEnabled: effectiveHttpsOnly,
+                  textZoom: effectiveTextZoom,
+                  whitelistedHosts: mergedWhitelist,
+                  onChannelCreated: (ch) => _channel = ch,
+                  onProgressChanged: (progress) {
+                    if (!mounted) return;
+                    setState(() {
+                      _progress = progress;
+                      if (progress >= 85 && _showSplash) _showSplash = false;
+                      if (progress >= 100) _isLoading = false;
+                    });
+                  },
+                  onTitleChanged: (title) {
+                    if (mounted) setState(() => _pageTitle = title);
+                  },
+                  onPageStarted: (url) {
+                    if (!mounted) return;
+                    setState(() {
+                      _currentUrl = url;
+                      _urlController.text = url;
+                      _isLoading = true;
+                      _loadError = null;
+                    });
+                  },
+                  onPageFinished: (url) {
+                    if (!mounted) return;
+                    setState(() {
+                      _currentUrl = url;
+                      _urlController.text = url;
+                      _isLoading = false;
+                      _showSplash = false;
+                    });
+                    _startTimer();
+                  },
+                  onResourceBlocked: (count) {
+                    if (mounted) setState(() => _blockedCount = count);
+                  },
+                  onBlockedRedirect: (url, host, reason) {
+                    if (!mounted || host.isEmpty) return;
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text('Shield blocked redirect to $host'),
+                          action: SnackBarAction(
+                            label: 'Allow',
+                            onPressed: () {
+                              if (!_isPreviewSession) {
+                                ref
+                                    .read(webAppNotifierProvider.notifier)
+                                    .addAppWhitelistedHost(currentApp.id, host);
+                              }
+                              _channel?.addWhitelistHost(host);
+                              _channel?.loadUrl(url);
+                            },
+                          ),
+                        ),
+                      );
+                  },
+                  onLoadError: (err) {
+                    if (!mounted) return;
+                    setState(() {
+                      _loadError = err;
+                      _isLoading = false;
+                      _showSplash = false;
+                    });
+                  },
+                  onFindResult: (active, total) {
+                    if (mounted) {
+                      setState(() {
+                        _findActiveMatch = active;
+                        _findTotalMatches = total;
+                      });
+                    }
+                  },
                   onEnterFullscreen: () {
-                    setState(() => _isFullscreen = true);
-                    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+                    if (!mounted) return;
+                    setState(() {
+                      _isFullscreen = true;
+                      _controlsVisible = false;
+                      _findBarVisible = false;
+                    });
                   },
                   onExitFullscreen: () {
+                    if (!mounted) return;
                     setState(() => _isFullscreen = false);
                     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-                    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-                      statusBarColor: Colors.black,
-                      statusBarIconBrightness: Brightness.light,
-                      systemNavigationBarColor: Colors.black,
-                      systemNavigationBarIconBrightness: Brightness.light,
-                    ));
                   },
-                  onHistoryChanged: (canGoBack, canGoForward) {
-                    if (mounted && _canGoBack != canGoBack) {
+                  onHistoryChanged: (canBack, canFwd) {
+                    if (mounted && (_canGoBack != canBack || _canGoForward != canFwd)) {
                       setState(() {
-                        _canGoBack = canGoBack;
+                        _canGoBack = canBack;
+                        _canGoForward = canFwd;
                       });
                     }
                   },
                   onRenderProcessCrash: () {
-                    if (mounted) {
-                      setState(() {
-                        _crashRecoveryCount++;
-                      });
-                    }
+                    if (!mounted) return;
+                    setState(() {
+                      _crashRecoveryCount++;
+                      _isLoading = true;
+                    });
                   },
-                  onChannelCreated: (ch) => _channel = ch,
                   onPermissionRequest: (origin, resources) async {
                     final perms = ref.read(permissionsProvider.notifier);
-                    String resourceType = 'Camera';
+                    var resourceType = WebPermissionResources.camera;
                     if (resources.contains('android.webkit.resource.AUDIO_CAPTURE')) {
-                      resourceType = 'Microphone';
+                      resourceType = WebPermissionResources.microphone;
                     } else if (resources.contains('android.webkit.resource.VIDEO_CAPTURE')) {
-                      resourceType = 'Camera';
+                      resourceType = WebPermissionResources.camera;
+                    } else if (resources.contains('android.webkit.resource.PROTECTED_MEDIA_ID')) {
+                      resourceType = WebPermissionResources.protectedMedia;
                     }
                     final state = perms.getPermission(origin, resourceType);
                     if (state == PermissionState.granted) return true;
                     if (state == PermissionState.denied) return false;
                     final granted = await _showPermissionDialog(origin, resourceType);
-                    perms.setSitePermission(origin, resourceType, granted ? PermissionState.granted : PermissionState.denied);
+                    await perms.setSitePermission(
+                      origin,
+                      resourceType,
+                      granted ? PermissionState.granted : PermissionState.denied,
+                    );
                     return granted;
                   },
                   onGeolocationPermission: (origin) async {
                     final perms = ref.read(permissionsProvider.notifier);
-                    final state = perms.getPermission(origin, 'Location');
+                    final state = perms.getPermission(origin, WebPermissionResources.location);
                     if (state == PermissionState.granted) return true;
                     if (state == PermissionState.denied) return false;
-                    final granted = await _showPermissionDialog(origin, 'Location');
-                    perms.setSitePermission(origin, 'Location', granted ? PermissionState.granted : PermissionState.denied);
+                    final granted =
+                        await _showPermissionDialog(origin, WebPermissionResources.location);
+                    await perms.setSitePermission(
+                      origin,
+                      WebPermissionResources.location,
+                      granted ? PermissionState.granted : PermissionState.denied,
+                    );
                     return granted;
                   },
                 ),
               ),
-            ),
-          ],
-        ),
-      ));
-    }
 
-    return PopScope(
-      canPop: !_canGoBack,
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return;
-        if (_canGoBack) {
-          final navigator = Navigator.of(context);
-          _channel?.goBack().then((success) {
-            if (mounted && success == false) {
-              setState(() => _canGoBack = false);
-              if (navigator.canPop()) {
-                navigator.pop();
-              }
-            }
-          });
-        }
-      },
-      child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: const SystemUiOverlayStyle(
-        statusBarColor: Colors.black,
-        statusBarIconBrightness: Brightness.light,
-        systemNavigationBarColor: Colors.black,
-        systemNavigationBarIconBrightness: Brightness.light,
-      ),
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: SafeArea(
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: GestureDetector(
-                  onTap: _controlsVisible ? _hideControls : null,
-                  child: WebEngineView(
-                    key: _getWebViewKey(
-                    '${app.shieldEnabledOverride ?? app.shieldEnabled}_'
-                    '${app.desktopModeOverride ?? app.desktopMode}_'
-                    '${app.jsEnabledOverride ?? settings.javascriptEnabled}_'
-                    '${app.cookiesEnabledOverride ?? settings.cookiesEnabled}_'
-                    '${app.thirdPartyCookiesEnabledOverride ?? settings.thirdPartyCookiesEnabled}_'
-                    '${app.pinchToZoomEnabledOverride ?? settings.pinchToZoomEnabled}_'
-                    '${app.openLinksExternallyOverride ?? settings.openLinksExternally}_'
-                    '${app.loadImagesEnabledOverride ?? settings.loadImagesEnabled}_'
-                    '${settings.hardwareAccelerationEnabled}'
-                  ),
-                    initialUrl: sessionUrl,
-                    profileId: app.id,
-                    shieldEnabled: app.shieldEnabledOverride ?? app.shieldEnabled,
-                    desktopMode: app.desktopModeOverride ?? (app.desktopMode || settings.defaultMode.name == 'desktop'),
-                    jsEnabled: app.jsEnabledOverride ?? settings.javascriptEnabled,
-                    cookiesEnabled: app.cookiesEnabledOverride ?? settings.cookiesEnabled,
-                    thirdPartyCookiesEnabled: app.thirdPartyCookiesEnabledOverride ?? settings.thirdPartyCookiesEnabled,
-                    hardwareAccelerationEnabled: settings.hardwareAccelerationEnabled,
-                    forceDarkMode: settings.forceDarkModeForWebsites,
-                    popupBlockingEnabled: settings.popupBlockingEnabled,
-                    backgroundPlaybackEnabled: settings.backgroundPlaybackEnabled,
-                    customUserAgent: settings.userAgentMode.name == 'custom' ? settings.customUserAgent : '',
-                    pinchToZoomEnabled: app.pinchToZoomEnabledOverride ?? settings.pinchToZoomEnabled,
-                    openLinksExternally: app.openLinksExternallyOverride ?? settings.openLinksExternally,
-                    loadImagesEnabled: app.loadImagesEnabledOverride ?? settings.loadImagesEnabled,
-                    twoFingerReloadEnabled: settings.twoFingerReloadEnabled,
-
-                    onProgressChanged: (progress) {
-                      if (progress >= 100 && _isLoading) {
-                        setState(() => _isLoading = false);
-                        Future.delayed(const Duration(milliseconds: 100), () {
-                          if (mounted) setState(() => _splashOpacity = 0.0);
-                        });
-                      }
-                    },
-                    onPageStarted: (url) {
-                      setState(() {
-                        _currentUrl = url;
-                        _urlController.text = url;
-                      });
-                    },
-                    onPageFinished: (url) {
-                      setState(() {
-                        _currentUrl = url;
-                        _urlController.text = url;
-                        _isLoading = false;
-                      });
-                      Future.delayed(const Duration(milliseconds: 100), () {
-                        if (mounted) setState(() => _splashOpacity = 0.0);
-                      });
-                      _startTimer();
-                    },
-                    onResourceBlocked: (count) {
-                      setState(() => _blockedCount = count);
-                    },
-                    onEnterFullscreen: () {
-                      setState(() => _isFullscreen = true);
-                      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-                    },
-                    onExitFullscreen: () {
-                      setState(() => _isFullscreen = false);
-                      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-                      SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-                        statusBarColor: Colors.black,
-                        statusBarIconBrightness: Brightness.light,
-                        systemNavigationBarColor: Colors.black,
-                        systemNavigationBarIconBrightness: Brightness.light,
-                      ));
-                    },
-                    onHistoryChanged: (canGoBack, canGoForward) {
-                      if (mounted && _canGoBack != canGoBack) {
-                        setState(() {
-                          _canGoBack = canGoBack;
-                        });
-                      }
-                    },
-                    onRenderProcessCrash: () {
-                      if (mounted) {
-                        setState(() {
-                          _crashRecoveryCount++;
-                        });
-                      }
-                    },
-                    onPermissionRequest: (origin, resources) async {
-                      final perms = ref.read(permissionsProvider.notifier);
-                      String resourceType = 'Camera';
-                      if (resources.contains('android.webkit.resource.AUDIO_CAPTURE')) {
-                        resourceType = 'Microphone';
-                      } else if (resources.contains('android.webkit.resource.VIDEO_CAPTURE')) {
-                        resourceType = 'Camera';
-                      } else if (resources.contains('android.webkit.resource.PROTECTED_MEDIA_ID')) {
-                        resourceType = 'Storage';
-                      }
-                      final state = perms.getPermission(origin, resourceType);
-                      if (state == PermissionState.granted) return true;
-                      if (state == PermissionState.denied) return false;
-                      final granted = await _showPermissionDialog(origin, resourceType);
-                      perms.setSitePermission(origin, resourceType, granted ? PermissionState.granted : PermissionState.denied);
-                      return granted;
-                    },
-                    onGeolocationPermission: (origin) async {
-                      final perms = ref.read(permissionsProvider.notifier);
-                      final state = perms.getPermission(origin, 'Location');
-                      if (state == PermissionState.granted) return true;
-                      if (state == PermissionState.denied) return false;
-                      final granted = await _showPermissionDialog(origin, 'Location');
-                      perms.setSitePermission(origin, 'Location', granted ? PermissionState.granted : PermissionState.denied);
-                      return granted;
-                    },
-                    onChannelCreated: (ch) => _channel = ch,
-                  ),
-                ),
-              ),
-
-              // Top Notch / Trigger Area
-              if (!_isFullscreen && !_controlsVisible && !settings.hideNotch)
+              // Thin top loading progress bar
+              if (_isLoading && !_showSplash && !_isFullscreen && !_isInPiP)
                 Positioned(
-                  top: settings.notchAppearance == 'dot' ? 8 : 0,
+                  top: 0,
                   left: 0,
                   right: 0,
-                  child: Center(
-                    child: GestureDetector(
-                      onTap: _toggleControls,
-                      child: Container(
-                        width: settings.notchAppearance == 'dot' ? 32 : settings.notchAppearance == 'bar' ? 240 : 140,
-                        height: settings.notchAppearance == 'dot' ? 32 : settings.notchAppearance == 'bar' ? 12 : 24,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1E293B).withValues(alpha: settings.notchTransparency),
-                          borderRadius: settings.notchAppearance == 'dot'
-                              ? BorderRadius.circular(16)
-                              : settings.notchAppearance == 'bar'
-                                  ? const BorderRadius.vertical(bottom: Radius.circular(4))
-                                  : const BorderRadius.vertical(bottom: Radius.circular(12)),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.3 * settings.notchTransparency),
-                              blurRadius: 8,
-                              offset: const Offset(0, 2),
+                  child: LinearProgressIndicator(
+                    value: _progress > 0 && _progress < 100 ? _progress / 100.0 : null,
+                    minHeight: 3,
+                    color: themeColor,
+                    backgroundColor: Colors.transparent,
+                  ),
+                ),
+
+              // Clean retryable Error / SSL Error overlay
+              if (_loadError != null && !_isFullscreen && !_isInPiP)
+                Positioned.fill(
+                  child: _SessionErrorOverlay(
+                    error: _loadError!,
+                    httpsOnlyEnabled: effectiveHttpsOnly,
+                    onRetry: () {
+                      setState(() {
+                        _loadError = null;
+                        _isLoading = true;
+                      });
+                      _channel?.reload();
+                    },
+                    onAllowHttpOnce: _loadError!.url.startsWith('https://')
+                        ? () {
+                            final httpUrl = _loadError!.url.replaceFirst('https://', 'http://');
+                            final host = _loadError!.host.isNotEmpty
+                                ? _loadError!.host
+                                : (Uri.tryParse(httpUrl)?.host ?? '');
+                            setState(() {
+                              _loadError = null;
+                              _isLoading = true;
+                            });
+                            _channel?.allowHttpHost(host, httpUrl);
+                          }
+                        : null,
+                    onOpenExternal: () => _channel?.openExternalBrowser(_loadError!.url),
+                    onGoHome: () => context.go('/'),
+                  ),
+                ),
+
+              // Find-in-page bar
+              if (_findBarVisible && !_isFullscreen && !_isInPiP)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: Material(
+                    color: scheme.surfaceContainerHigh,
+                    elevation: 6,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _findController,
+                              autofocus: true,
+                              decoration: const InputDecoration(
+                                hintText: 'Find in page…',
+                                border: InputBorder.none,
+                                isDense: true,
+                              ),
+                              onChanged: (q) => _channel?.findInPage(q),
+                              onSubmitted: (_) => _channel?.findNext(forward: true),
                             ),
-                          ],
-                        ),
-                        child: settings.notchAppearance != 'bar'
-                            ? Icon(
-                                settings.notchAppearance == 'dot' ? Icons.circle : Icons.keyboard_arrow_down_rounded,
-                                color: Colors.white.withValues(alpha: settings.notchTransparency),
-                                size: settings.notchAppearance == 'dot' ? 12 : 16,
-                              )
-                            : null,
+                          ),
+                          if (_findController.text.isNotEmpty)
+                            Text(
+                              _findTotalMatches > 0
+                                  ? '${_findActiveMatch + 1}/$_findTotalMatches'
+                                  : '0/0',
+                              style: TextStyle(
+                                color: scheme.onSurfaceVariant,
+                                fontSize: 12,
+                              ),
+                            ),
+                          IconButton(
+                            tooltip: 'Previous match',
+                            icon: const Icon(Icons.keyboard_arrow_up_rounded),
+                            onPressed: () => _channel?.findNext(forward: false),
+                          ),
+                          IconButton(
+                            tooltip: 'Next match',
+                            icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                            onPressed: () => _channel?.findNext(forward: true),
+                          ),
+                          IconButton(
+                            tooltip: 'Close find',
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: _closeFindBar,
+                          ),
+                        ],
                       ),
                     ),
                   ),
                 ),
 
-              // Collapsible Control Drawer â€” hidden during fullscreen
+              // Accessible Top Notch Trigger (48dp touch target wrapper!)
+              if (!_isFullscreen && !_controlsVisible && !_findBarVisible && !_isInPiP && !settings.hideNotch)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Semantics(
+                      button: true,
+                      label: 'Open Web2Dock toolbar',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _toggleControls,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                          child: Container(
+                            width: settings.notchAppearance == 'dot'
+                                ? 36
+                                : settings.notchAppearance == 'bar'
+                                    ? 180
+                                    : 120,
+                            height: settings.notchAppearance == 'dot'
+                                ? 36
+                                : settings.notchAppearance == 'bar'
+                                    ? 10
+                                    : 26,
+                            decoration: BoxDecoration(
+                              color: scheme.surfaceContainerHigh
+                                  .withValues(alpha: settings.notchTransparency),
+                              borderRadius: settings.notchAppearance == 'dot'
+                                  ? BorderRadius.circular(18)
+                                  : const BorderRadius.vertical(bottom: Radius.circular(12)),
+                              border: Border.all(
+                                color: scheme.outlineVariant
+                                    .withValues(alpha: 0.4 * settings.notchTransparency),
+                              ),
+                            ),
+                            child: settings.notchAppearance != 'bar'
+                                ? Icon(
+                                    settings.notchAppearance == 'dot'
+                                        ? Icons.menu_rounded
+                                        : Icons.keyboard_arrow_down_rounded,
+                                    color: scheme.onSurface
+                                        .withValues(alpha: settings.notchTransparency),
+                                    size: 18,
+                                  )
+                                : null,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
+              // Tap outside to dismiss drawer
+              if (_controlsVisible && !_isFullscreen)
+                Positioned.fill(
+                  child: GestureDetector(
+                    onTap: _hideControls,
+                    behavior: HitTestBehavior.translucent,
+                    child: Container(color: Colors.black38),
+                  ),
+                ),
+
+              // Slide-down Control Drawer
               if (_controlsVisible && !_isFullscreen)
                 Positioned(
                   top: 0,
@@ -728,92 +958,106 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
                     sizeFactor: _drawerAnim,
                     axisAlignment: -1,
                     child: _ControlDrawer(
-                      app: app,
+                      app: currentApp,
+                      pageTitle: _pageTitle,
                       themeColor: themeColor,
                       urlController: _urlController,
                       currentUrl: sessionUrl,
                       blockedCount: _blockedCount,
+                      shieldEnabled: effectiveShield,
+                      desktopMode: effectiveDesktop,
+                      textZoom: effectiveTextZoom,
+                      canGoBack: _canGoBack,
+                      canGoForward: _canGoForward,
+                      isLoading: _isLoading,
+                      isPreview: _isPreviewSession,
+                      showBackToLibrary: !isShortcutMode,
                       onNavigate: _navigateTo,
-                      onBack: () => context.pop(),
-                      onPip: _enterPip,
-                      onToggleShield: () => _toggleShield(app),
-                      onToggleDesktopMode: () => _toggleDesktopMode(app),
-                      onShare: () => _sharePage(app, sessionUrl),
-                      onShowSettings: () => _showAppSettings(context, app),
+                      onBackToLibrary: () =>
+                          Navigator.of(context).canPop() ? context.pop() : context.go('/'),
+                      onWebBack: () => _channel?.goBack(),
+                      onWebForward: () => _channel?.goForward(),
+                      onReloadOrStop: () {
+                        if (_isLoading) {
+                          _channel?.stopLoading();
+                        } else {
+                          _channel?.reload();
+                        }
+                      },
+                      onGoHomeUrl: () => _navigateTo(currentApp.url),
+                      onFindInPage: _openFindBar,
+                      onPip: () {
+                        _hideControls();
+                        SystemChannel.enterPiP();
+                      },
+                      onOpenShieldLog: () => _openBlockedLog(currentApp, settings),
+                      onToggleShield: () => _toggleShield(currentApp, settings),
+                      onToggleDesktopMode: () => _toggleDesktopMode(currentApp, settings),
+                      onAdjustTextZoom: (delta) => _adjustTextZoom(currentApp, settings, delta),
+                      onShare: () {
+                        _hideControls();
+                        SharePlus.instance.share(
+                          ShareParams(uri: Uri.tryParse(sessionUrl), text: sessionUrl, subject: currentApp.effectiveDisplayName),
+                        );
+                      },
+                      onOpenExternal: () {
+                        _hideControls();
+                        _channel?.openExternalBrowser(sessionUrl);
+                      },
+                      onShowSettings: () {
+                        _hideControls();
+                        _showAppSettings(context, currentApp);
+                      },
                       onClose: _hideControls,
-                      showBackButton: !isShortcutMode,
                     ),
                   ),
                 ),
 
-              // Splash Screen â€” fades out when content is ready
-              if (_splashOpacity > 0)
+              // Initial Splash Overlay (auto-dismissed on load or 4s timeout)
+              if (_showSplash)
                 Positioned.fill(
-                  child: AnimatedOpacity(
-                    opacity: _splashOpacity,
-                    duration: const Duration(milliseconds: 350),
-                    curve: Curves.easeOut,
-                    child: Container(
-                      color: Colors.black,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Spacer(),
-                          // App icon â€” full display, no crop
-                          Container(
-                            width: 96,
-                            height: 96,
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.08),
-                              borderRadius: BorderRadius.circular(24),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: themeColor.withValues(alpha: 0.35),
-                                  blurRadius: 28,
-                                  spreadRadius: 2,
-                                  offset: const Offset(0, 8),
-                                ),
-                              ],
-                            ),
-                            padding: const EdgeInsets.all(10),
-                            child: app.faviconUrl.isNotEmpty
-                                ? Image.network(
-                                    app.faviconUrl,
-                                    width: 76,
-                                    height: 76,
-                                    fit: BoxFit.contain, // Full icon, no crop
-                                    errorBuilder: (context, error, stackTrace) =>
-                                        const Icon(Icons.language, color: Colors.white70, size: 48),
-                                  )
-                                : const Icon(Icons.language, color: Colors.white70, size: 48),
-                          ),
-                          const SizedBox(height: 18),
-                          Text(
-                            app.name,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.3,
-                            ),
-                          ),
-                          const Spacer(),
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 48),
-                            child: SizedBox(
-                              width: 48,
-                              height: 3,
-                              child: LinearProgressIndicator(
-                                value: null,
-                                backgroundColor: Colors.white12,
-                                color: themeColor,
-                                borderRadius: BorderRadius.circular(2),
-                                minHeight: 3,
+                  child: Container(
+                    color: scheme.surface,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Spacer(),
+                        AppIconAvatar(
+                          faviconUrl: currentApp.faviconUrl,
+                          customIconPath: currentApp.customIconPath,
+                          themeColor: themeColor,
+                          size: 92,
+                          borderRadius: 24,
+                          fallbackLabel: currentApp.effectiveDisplayName,
+                          fit: BoxFit.contain,
+                        ),
+                        const SizedBox(height: 18),
+                        Text(
+                          currentApp.effectiveDisplayName,
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
                               ),
-                            ),
+                        ),
+                        if (currentApp.isIncognito) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            'Incognito Session',
+                            style: TextStyle(color: scheme.primary, fontSize: 12),
                           ),
                         ],
-                      ),
+                        const Spacer(),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 48),
+                          child: SizedBox(
+                            width: 64,
+                            child: LinearProgressIndicator(
+                              minHeight: 3,
+                              color: themeColor,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -821,342 +1065,416 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
           ),
         ),
       ),
-    ));
+    );
   }
 }
 
-// ----------------------------------------------------------------------------
-/// Hidden by default. Slides down from the top when the status bar is tapped.
-/// Contains navigation controls and URL bar.
+class _SessionErrorOverlay extends StatelessWidget {
+  final WebLoadError error;
+  final bool httpsOnlyEnabled;
+  final VoidCallback onRetry;
+  final VoidCallback? onAllowHttpOnce;
+  final VoidCallback onOpenExternal;
+  final VoidCallback onGoHome;
+
+  const _SessionErrorOverlay({
+    required this.error,
+    required this.httpsOnlyEnabled,
+    required this.onRetry,
+    this.onAllowHttpOnce,
+    required this.onOpenExternal,
+    required this.onGoHome,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      color: scheme.surface,
+      padding: const EdgeInsets.all(28),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                error.isSsl ? Icons.gpp_bad_rounded : Icons.wifi_off_rounded,
+                size: 56,
+                color: error.isSsl ? scheme.error : scheme.primary,
+              ),
+              const SizedBox(height: 16),
+              Text(
+                error.isSsl ? 'Connection Not Secure' : 'Unable to Load Page',
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                error.description,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                error.url,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+              ),
+              const SizedBox(height: 24),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    onPressed: onRetry,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('Retry'),
+                  ),
+                  if (httpsOnlyEnabled && onAllowHttpOnce != null)
+                    OutlinedButton.icon(
+                      onPressed: onAllowHttpOnce,
+                      icon: const Icon(Icons.lock_open_rounded),
+                      label: const Text('Try HTTP'),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: onOpenExternal,
+                    icon: const Icon(Icons.open_in_browser_rounded),
+                    label: const Text('Open in Browser'),
+                  ),
+                  TextButton(
+                    onPressed: onGoHome,
+                    child: const Text('Back to Library'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ControlDrawer extends StatelessWidget {
   final WebApp app;
+  final String? pageTitle;
   final Color themeColor;
   final TextEditingController urlController;
   final String currentUrl;
   final int blockedCount;
+  final bool shieldEnabled;
+  final bool desktopMode;
+  final int textZoom;
+  final bool canGoBack;
+  final bool canGoForward;
+  final bool isLoading;
+  final bool isPreview;
+  final bool showBackToLibrary;
   final ValueChanged<String> onNavigate;
-  final VoidCallback onBack;
+  final VoidCallback onBackToLibrary;
+  final VoidCallback onWebBack;
+  final VoidCallback onWebForward;
+  final VoidCallback onReloadOrStop;
+  final VoidCallback onGoHomeUrl;
+  final VoidCallback onFindInPage;
   final VoidCallback onPip;
+  final VoidCallback onOpenShieldLog;
   final VoidCallback onToggleShield;
   final VoidCallback onToggleDesktopMode;
+  final ValueChanged<int> onAdjustTextZoom;
   final VoidCallback onShare;
+  final VoidCallback onOpenExternal;
   final VoidCallback onShowSettings;
   final VoidCallback onClose;
-  final bool showBackButton;
 
   const _ControlDrawer({
     required this.app,
+    required this.pageTitle,
     required this.themeColor,
     required this.urlController,
     required this.currentUrl,
     required this.blockedCount,
+    required this.shieldEnabled,
+    required this.desktopMode,
+    required this.textZoom,
+    required this.canGoBack,
+    required this.canGoForward,
+    required this.isLoading,
+    required this.isPreview,
+    required this.showBackToLibrary,
     required this.onNavigate,
-    required this.onBack,
+    required this.onBackToLibrary,
+    required this.onWebBack,
+    required this.onWebForward,
+    required this.onReloadOrStop,
+    required this.onGoHomeUrl,
+    required this.onFindInPage,
     required this.onPip,
+    required this.onOpenShieldLog,
     required this.onToggleShield,
     required this.onToggleDesktopMode,
+    required this.onAdjustTextZoom,
     required this.onShare,
+    required this.onOpenExternal,
     required this.onShowSettings,
     required this.onClose,
-    this.showBackButton = true,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.only(top: 8, left: 12, right: 12, bottom: 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E293B).withValues(alpha: 0.97),
-        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(20)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.4),
-            blurRadius: 20,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // App identity row
-          Row(
-            children: [
-              if (showBackButton) ...[
-                IconButton(
-                  icon: const Icon(
-                    Icons.arrow_back,
-                    color: Colors.white,
-                    size: 22,
+    final scheme = Theme.of(context).colorScheme;
+    final isSecure = currentUrl.startsWith('https://');
+
+    return Material(
+      color: scheme.surfaceContainer,
+      elevation: 12,
+      borderRadius: const BorderRadius.vertical(bottom: Radius.circular(22)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 14),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Header row
+            Row(
+              children: [
+                if (showBackToLibrary)
+                  IconButton(
+                    tooltip: 'Back to Library',
+                    icon: const Icon(Icons.apps_rounded),
+                    onPressed: onBackToLibrary,
                   ),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                  onPressed: onBack,
+                AppIconAvatar(
+                  faviconUrl: app.faviconUrl,
+                  customIconPath: app.customIconPath,
+                  themeColor: themeColor,
+                  size: 30,
+                  borderRadius: 8,
+                  fallbackLabel: app.effectiveDisplayName,
                 ),
                 const SizedBox(width: 10),
-              ],
-              if (app.faviconUrl.isNotEmpty)
-                Container(
-                  width: 28,
-                  height: 28,
-                  decoration: BoxDecoration(
-                    color: themeColor.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        app.effectiveDisplayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                      ),
+                      if (pageTitle != null && pageTitle!.isNotEmpty)
+                        Text(
+                          pageTitle!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                        ),
+                    ],
                   ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: Image.network(
-                      app.faviconUrl,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) =>
-                          Icon(Icons.language, color: themeColor, size: 14),
+                ),
+                IconButton(
+                  tooltip: 'Close toolbar',
+                  icon: const Icon(Icons.keyboard_arrow_up_rounded),
+                  onPressed: onClose,
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+
+            // URL / Search Bar + Browser Nav Row
+            Container(
+              height: 44,
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+              ),
+              child: Row(
+                children: [
+                  const SizedBox(width: 10),
+                  Icon(
+                    isSecure ? Icons.lock_rounded : Icons.lock_open_rounded,
+                    size: 16,
+                    color: isSecure ? Colors.greenAccent.shade400 : Colors.orangeAccent,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: urlController,
+                      style: const TextStyle(fontSize: 13),
+                      decoration: const InputDecoration(
+                        border: InputBorder.none,
+                        isDense: true,
+                        hintText: 'Enter URL or search…',
+                      ),
+                      textInputAction: TextInputAction.go,
+                      keyboardType: TextInputType.url,
+                      onTap: () => urlController.selection = TextSelection(
+                        baseOffset: 0,
+                        extentOffset: urlController.text.length,
+                      ),
+                      onSubmitted: onNavigate,
                     ),
                   ),
-                ),
-              const SizedBox(width: 10),
-              Text(
-                app.name,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                ),
+                  IconButton(
+                    tooltip: isLoading ? 'Stop' : 'Reload',
+                    icon: Icon(isLoading ? Icons.close_rounded : Icons.refresh_rounded, size: 18),
+                    onPressed: onReloadOrStop,
+                  ),
+                ],
               ),
-              const Spacer(),
-              IconButton(
-                icon: const Icon(
-                  Icons.keyboard_arrow_up,
-                  color: Colors.white54,
-                  size: 22,
-                ),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-                onPressed: onClose,
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-
-          // URL bar
-          _UrlBar(
-            controller: urlController,
-            currentUrl: currentUrl,
-            themeColor: themeColor,
-            onNavigate: onNavigate,
-          ),
-          const SizedBox(height: 10),
-
-          // Navigation controls
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              _NavButton(
-                icon: Icons.picture_in_picture_alt,
-                label: 'PiP',
-                onTap: onPip,
-              ),
-              _NavButton(icon: Icons.share, label: 'Share', onTap: onShare),
-              _NavButton(
-                icon: app.shieldEnabled
-                    ? Icons.security
-                    : Icons.security_outlined,
-                label: app.shieldEnabled
-                    ? 'Shield ($blockedCount)'
-                    : 'Shield Off',
-                color: app.shieldEnabled ? Colors.greenAccent : Colors.white38,
-                onTap: onToggleShield,
-              ),
-              _NavButton(
-                icon: app.desktopMode
-                    ? Icons.desktop_windows
-                    : Icons.desktop_windows_outlined,
-                label: 'Desktop',
-                color: app.desktopMode
-                    ? const Color(0xFF818CF8)
-                    : Colors.white38,
-                onTap: onToggleDesktopMode,
-              ),
-              _NavButton(
-                icon: Icons.settings_outlined,
-                label: 'Settings',
-                onTap: () {
-                  onClose();
-                  onShowSettings();
-                },
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”
-class _UrlBar extends StatelessWidget {
-  final TextEditingController controller;
-  final String currentUrl;
-  final Color themeColor;
-  final ValueChanged<String> onNavigate;
-
-  const _UrlBar({
-    required this.controller,
-    required this.currentUrl,
-    required this.themeColor,
-    required this.onNavigate,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isSecure = currentUrl.startsWith('https');
-
-    return Container(
-      height: 44,
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-      ),
-      child: Row(
-        children: [
-          const SizedBox(width: 10),
-          Icon(
-            isSecure ? Icons.lock : Icons.lock_open,
-            size: 13,
-            color: isSecure ? Colors.greenAccent : Colors.orangeAccent,
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              style: const TextStyle(color: Colors.white, fontSize: 13),
-              decoration: const InputDecoration(
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
-              ),
-              textInputAction: TextInputAction.go,
-              keyboardType: TextInputType.url,
-              onTap: () => controller.selection = TextSelection(
-                baseOffset: 0,
-                extentOffset: controller.text.length,
-              ),
-              onSubmitted: onNavigate,
             ),
-          ),
-          const SizedBox(width: 8),
-        ],
+            const SizedBox(height: 10),
+
+            // Primary Navigation Row (Back / Forward / Home / Find / External)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                _ToolbarAction(
+                  icon: Icons.arrow_back_rounded,
+                  label: 'Back',
+                  enabled: canGoBack,
+                  onTap: onWebBack,
+                ),
+                _ToolbarAction(
+                  icon: Icons.arrow_forward_rounded,
+                  label: 'Forward',
+                  enabled: canGoForward,
+                  onTap: onWebForward,
+                ),
+                _ToolbarAction(
+                  icon: Icons.home_outlined,
+                  label: 'Home',
+                  onTap: onGoHomeUrl,
+                ),
+                _ToolbarAction(
+                  icon: Icons.find_in_page_outlined,
+                  label: 'Find',
+                  onTap: onFindInPage,
+                ),
+                _ToolbarAction(
+                  icon: Icons.open_in_browser_rounded,
+                  label: 'Browser',
+                  onTap: onOpenExternal,
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+
+            // Feature Actions Row (Shield / Desktop / PiP / Share / Settings)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                _ToolbarAction(
+                  icon: shieldEnabled ? Icons.shield_rounded : Icons.shield_outlined,
+                  label: shieldEnabled ? 'Shield ($blockedCount)' : 'Shield Off',
+                  color: shieldEnabled ? Colors.greenAccent.shade400 : null,
+                  onTap: onOpenShieldLog,
+                  onLongPress: onToggleShield,
+                ),
+                _ToolbarAction(
+                  icon: desktopMode ? Icons.desktop_windows_rounded : Icons.smartphone_rounded,
+                  label: desktopMode ? 'Desktop' : 'Mobile',
+                  color: desktopMode ? scheme.primary : null,
+                  onTap: onToggleDesktopMode,
+                ),
+                _ToolbarAction(
+                  icon: Icons.picture_in_picture_alt_rounded,
+                  label: 'PiP',
+                  onTap: onPip,
+                ),
+                _ToolbarAction(
+                  icon: Icons.share_rounded,
+                  label: 'Share',
+                  onTap: onShare,
+                ),
+                if (!isPreview)
+                  _ToolbarAction(
+                    icon: Icons.tune_rounded,
+                    label: 'Settings',
+                    onTap: onShowSettings,
+                  ),
+              ],
+            ),
+
+            // Quick Text Zoom Row
+            if (!isPreview) ...[
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text('Text Size:', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                  IconButton(
+                    icon: const Icon(Icons.remove_circle_outline, size: 20),
+                    onPressed: textZoom > 70 ? () => onAdjustTextZoom(-10) : null,
+                  ),
+                  Text('$textZoom%', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  IconButton(
+                    icon: const Icon(Icons.add_circle_outline, size: 20),
+                    onPressed: textZoom < 160 ? () => onAdjustTextZoom(10) : null,
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
 }
 
-// â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”
-
-class _NavButton extends StatelessWidget {
+class _ToolbarAction extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  final Color color;
+  final VoidCallback? onLongPress;
+  final Color? color;
+  final bool enabled;
 
-  const _NavButton({
+  const _ToolbarAction({
     required this.icon,
     required this.label,
     required this.onTap,
-    this.color = Colors.white70,
+    this.onLongPress,
+    this.color,
+    this.enabled = true,
   });
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.06),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: color, size: 20),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: const TextStyle(color: Colors.white38, fontSize: 10),
-          ),
-        ],
-      ),
-    );
-  }
-}
+    final scheme = Theme.of(context).colorScheme;
+    final effectiveColor = !enabled
+        ? scheme.onSurface.withValues(alpha: 0.25)
+        : (color ?? scheme.onSurfaceVariant);
 
-// â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”â€”
-
-Color _parseColor(String hex) {
-  try {
-    final buffer = StringBuffer();
-    final clean = hex.replaceFirst('#', '');
-    if (clean.length == 6) buffer.write('ff');
-    buffer.write(clean);
-    return Color(int.parse(buffer.toString(), radix: 16));
-  } catch (_) {
-    return const Color(0xFF6366F1);
-  }
-}
-
-class _OverrideOptionDropdown extends StatelessWidget {
-  final String label;
-  final bool? currentValue;
-  final bool globalValue;
-  final ValueChanged<bool?> onChanged;
-
-  const _OverrideOptionDropdown({
-    required this.label,
-    required this.currentValue,
-    required this.globalValue,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: const TextStyle(color: Colors.white, fontSize: 14),
-            ),
-          ),
-          DropdownButton<bool?>(
-            value: currentValue,
-            dropdownColor: const Color(0xFF1E293B),
-            style: const TextStyle(color: Colors.white, fontSize: 13),
-            underline: const SizedBox(),
-            items: [
-              DropdownMenuItem(
-                value: null,
-                child: Text('Inherit (${globalValue ? "On" : "Off"})', style: const TextStyle(color: Colors.white54)),
-              ),
-              const DropdownMenuItem(
-                value: true,
-                child: Text('Always On'),
-              ),
-              const DropdownMenuItem(
-                value: false,
-                child: Text('Always Off'),
+    return InkWell(
+      onTap: enabled ? onTap : null,
+      onLongPress: enabled ? onLongPress : null,
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox(
+        width: 60,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: effectiveColor, size: 22),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 10, color: effectiveColor),
               ),
             ],
-            onChanged: onChanged,
           ),
-        ],
+        ),
       ),
     );
   }
 }
-

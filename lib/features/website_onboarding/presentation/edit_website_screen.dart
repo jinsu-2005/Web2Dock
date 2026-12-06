@@ -3,13 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
+import '../../../core/color_utils.dart';
+import '../../../core/widgets/app_icon_avatar.dart';
 import '../../website_app/domain/web_app.dart';
 import '../../website_app/presentation/web_app_provider.dart';
 
-/// Full-page screen for customizing a website app's display properties:
-/// - Custom display name (shown in session header and settings)
-/// - Custom short name (shown on library app cards)
-/// - Custom icon (picked from gallery or reset to original favicon)
+/// Customizes a WebApp's identity: display name, short card label, URL,
+/// category (stored by ID), and custom icon.
 class EditWebsiteScreen extends ConsumerStatefulWidget {
   final WebApp app;
 
@@ -21,23 +21,30 @@ class EditWebsiteScreen extends ConsumerStatefulWidget {
 
 class _EditWebsiteScreenState extends ConsumerState<EditWebsiteScreen> {
   late final TextEditingController _displayNameCtrl;
+  late final TextEditingController _shortNameCtrl;
+  late final TextEditingController _urlCtrl;
 
-  String? _pendingIconPath; // newly picked, not yet saved
-  bool _iconRemoved = false; // user pressed "Reset to original"
+  late String _selectedCategoryId;
+  String? _pendingIconPath;
+  bool _iconRemoved = false;
   bool _isSaving = false;
+  String? _urlError;
 
   @override
   void initState() {
     super.initState();
     final app = widget.app;
-    _displayNameCtrl = TextEditingController(
-      text: app.customDisplayName.isNotEmpty ? app.customDisplayName : app.name,
-    );
+    _displayNameCtrl = TextEditingController(text: app.effectiveDisplayName);
+    _shortNameCtrl = TextEditingController(text: app.customShortName);
+    _urlCtrl = TextEditingController(text: app.url);
+    _selectedCategoryId = app.category;
   }
 
   @override
   void dispose() {
     _displayNameCtrl.dispose();
+    _shortNameCtrl.dispose();
+    _urlCtrl.dispose();
     super.dispose();
   }
 
@@ -45,10 +52,6 @@ class _EditWebsiteScreenState extends ConsumerState<EditWebsiteScreen> {
     if (_iconRemoved) return '';
     return _pendingIconPath ?? widget.app.customIconPath;
   }
-
-  String get _effectiveFaviconUrl => widget.app.faviconUrl;
-
-  // â”€â”€â”€ Icon picker â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   Future<void> _pickFromGallery() async {
     final picker = ImagePicker();
@@ -60,12 +63,20 @@ class _EditWebsiteScreenState extends ConsumerState<EditWebsiteScreen> {
     );
     if (xFile == null || !mounted) return;
 
-    // Copy to app private storage so the path remains stable
     final destPath = await _copyToPrivate(xFile.path);
-    setState(() {
-      _pendingIconPath = destPath;
-      _iconRemoved = false;
-    });
+    if (_pendingIconPath != null && _pendingIconPath != destPath) {
+      try {
+        final prev = File(_pendingIconPath!);
+        if (await prev.exists()) await prev.delete();
+      } catch (_) {}
+    }
+
+    if (mounted) {
+      setState(() {
+        _pendingIconPath = destPath;
+        _iconRemoved = false;
+      });
+    }
   }
 
   Future<String> _copyToPrivate(String sourcePath) async {
@@ -79,24 +90,48 @@ class _EditWebsiteScreenState extends ConsumerState<EditWebsiteScreen> {
     return dest.path;
   }
 
-  void _resetIcon() {
+  Future<void> _resetIcon() async {
+    final unsaved = _pendingIconPath;
     setState(() {
       _pendingIconPath = null;
       _iconRemoved = true;
     });
+    if (unsaved != null) {
+      try {
+        final f = File(unsaved);
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
+    }
   }
-
-  // â”€â”€â”€ Save â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   Future<void> _save() async {
     if (_isSaving) return;
-    setState(() => _isSaving = true);
+
+    final rawUrl = _urlCtrl.text.trim();
+    final normalizedUrl =
+        rawUrl.startsWith('http://') || rawUrl.startsWith('https://')
+        ? rawUrl
+        : 'https://$rawUrl';
+    final parsed = Uri.tryParse(normalizedUrl);
+    if (parsed == null || parsed.host.isEmpty) {
+      setState(() => _urlError = 'Enter a valid http:// or https:// address.');
+      return;
+    }
+
+    setState(() {
+      _urlError = null;
+      _isSaving = true;
+    });
 
     final displayName = _displayNameCtrl.text.trim();
+    final shortName = _shortNameCtrl.text.trim();
 
     final updated = widget.app.copyWith(
+      url: normalizedUrl,
       customDisplayName: displayName == widget.app.name ? '' : displayName,
+      customShortName: shortName,
       customIconPath: _effectiveIconPath,
+      category: _selectedCategoryId,
     );
 
     await ref.read(webAppNotifierProvider.notifier).updateApp(updated);
@@ -107,314 +142,169 @@ class _EditWebsiteScreenState extends ConsumerState<EditWebsiteScreen> {
     }
   }
 
-  // â”€â”€â”€ Build â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
   @override
   Widget build(BuildContext context) {
-    final themeColor = _parseColor(widget.app.themeColorHex);
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final themeColor = parseHexColor(widget.app.themeColorHex);
+    final categories = ref.watch(webAppNotifierProvider).sortedCategories;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0F172A),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF1E293B),
-        elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.close, color: Colors.white70),
+          icon: const Icon(Icons.close_rounded),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text(
-          'Customize App',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 17,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
+        title: const Text('Customize App'),
         actions: [
-          TextButton(
-            onPressed: _isSaving ? null : _save,
-            child: _isSaving
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Color(0xFF818CF8),
-                    ),
-                  )
-                : const Text(
-                    'Save',
-                    style: TextStyle(
-                      color: Color(0xFF818CF8),
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: FilledButton.tonal(
+              onPressed: _isSaving ? null : _save,
+              child: _isSaving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Save'),
+            ),
           ),
-          const SizedBox(width: 8),
         ],
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // â”€â”€ Icon preview & picker â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             Center(
               child: Column(
                 children: [
-                  _IconPreview(
-                    iconPath: _effectiveIconPath,
-                    faviconUrl: _effectiveFaviconUrl,
+                  AppIconAvatar(
+                    faviconUrl: widget.app.faviconUrl,
+                    customIconPath: _effectiveIconPath,
                     themeColor: themeColor,
+                    size: 92,
+                    borderRadius: 24,
+                    fallbackLabel: _displayNameCtrl.text,
                   ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 10,
+                    alignment: WrapAlignment.center,
                     children: [
-                      _OutlineChip(
-                        icon: Icons.photo_library_outlined,
-                        label: 'Choose from Gallery',
-                        onTap: _pickFromGallery,
+                      OutlinedButton.icon(
+                        onPressed: _pickFromGallery,
+                        icon: const Icon(
+                          Icons.photo_library_outlined,
+                          size: 18,
+                        ),
+                        label: const Text('Choose Icon'),
                       ),
-                      const SizedBox(width: 12),
-                      if (widget.app.customIconPath.isNotEmpty ||
-                          _pendingIconPath != null)
-                        _OutlineChip(
-                          icon: Icons.refresh_rounded,
-                          label: 'Reset',
-                          onTap: _resetIcon,
-                          color: Colors.white38,
+                      if (_effectiveIconPath.isNotEmpty)
+                        TextButton.icon(
+                          onPressed: _resetIcon,
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          label: const Text('Reset'),
                         ),
                     ],
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 32),
+            const SizedBox(height: 24),
 
-            // â”€â”€ Display Name â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-            _FieldLabel('Display Name'),
-            const SizedBox(height: 8),
-            _StyledTextField(
+            TextField(
               controller: _displayNameCtrl,
-              hint: 'e.g. My YouTube',
-              helperText: 'Shown in the session toolbar and settings.',
+              decoration: const InputDecoration(
+                labelText: 'Display Name',
+                helperText: 'Shown in the session toolbar and app settings.',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            TextField(
+              controller: _shortNameCtrl,
+              maxLength: 20,
+              decoration: const InputDecoration(
+                labelText: 'Short Card Label (optional)',
+                hintText: 'e.g. Docs',
+                helperText:
+                    'Optional compact label for home grid cards and shortcuts.',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            TextField(
+              controller: _urlCtrl,
+              keyboardType: TextInputType.url,
+              decoration: InputDecoration(
+                labelText: 'Start URL',
+                prefixIcon: const Icon(Icons.link_rounded),
+                errorText: _urlError,
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            Text(
+              'CATEGORY',
+              style: textTheme.labelSmall?.copyWith(
+                color: scheme.primary,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.0,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ChoiceChip(
+                  label: const Text('None'),
+                  selected: _selectedCategoryId.isEmpty,
+                  onSelected: (_) => setState(() => _selectedCategoryId = ''),
+                ),
+                for (final cat in categories)
+                  ChoiceChip(
+                    label: Text('${cat.emoji} ${cat.name}'),
+                    selected: _selectedCategoryId == cat.id,
+                    onSelected: (_) =>
+                        setState(() => _selectedCategoryId = cat.id),
+                  ),
+              ],
             ),
             const SizedBox(height: 24),
 
-            // ——— Original info —————————————————————————————————————————
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.04),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.07)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.info_outline,
-                    color: Colors.white38,
-                    size: 16,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Original name: ${widget.app.name}\n${widget.app.url}',
-                      style: const TextStyle(
-                        color: Colors.white38,
-                        fontSize: 12,
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.info_outline_rounded,
+                      size: 18,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Original title: ${widget.app.name}\nProfile ID: ${widget.app.id}',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],
         ),
       ),
     );
-  }
-}
-
-class _IconPreview extends StatelessWidget {
-  final String iconPath;
-  final String faviconUrl;
-  final Color themeColor;
-
-  const _IconPreview({
-    required this.iconPath,
-    required this.faviconUrl,
-    required this.themeColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 96,
-      height: 96,
-      decoration: BoxDecoration(
-        color: themeColor.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: themeColor.withValues(alpha: 0.3), width: 2),
-        boxShadow: [
-          BoxShadow(
-            color: themeColor.withValues(alpha: 0.2),
-            blurRadius: 20,
-            spreadRadius: 2,
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
-        child: _buildImage(),
-      ),
-    );
-  }
-
-  Widget _buildImage() {
-    // Custom file icon takes priority
-    if (iconPath.isNotEmpty) {
-      return Image.file(
-        File(iconPath),
-        width: 96,
-        height: 96,
-        fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) => _fallback(),
-      );
-    }
-    // Favicon URL
-    if (faviconUrl.isNotEmpty) {
-      return Image.network(
-        faviconUrl,
-        width: 96,
-        height: 96,
-        fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) => _fallback(),
-      );
-    }
-    return _fallback();
-  }
-
-  Widget _fallback() {
-    return Center(child: Icon(Icons.language, color: themeColor, size: 48));
-  }
-}
-
-class _FieldLabel extends StatelessWidget {
-  final String text;
-  const _FieldLabel(this.text);
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text.toUpperCase(),
-      style: const TextStyle(
-        color: Colors.white54,
-        fontSize: 11,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.8,
-      ),
-    );
-  }
-}
-
-class _StyledTextField extends StatelessWidget {
-  final TextEditingController controller;
-  final String hint;
-  final String? helperText;
-  final int? maxLength;
-
-  const _StyledTextField({
-    required this.controller,
-    required this.hint,
-    this.helperText,
-    this.maxLength,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-      ),
-      child: TextField(
-        controller: controller,
-        maxLength: maxLength,
-        style: const TextStyle(color: Colors.white, fontSize: 16),
-        decoration: InputDecoration(
-          hintText: hint,
-          hintStyle: const TextStyle(color: Colors.white30),
-          helperText: helperText,
-          helperStyle: const TextStyle(color: Colors.white38, fontSize: 11),
-          helperMaxLines: 2,
-          border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 14,
-          ),
-          counterStyle: const TextStyle(color: Colors.white38),
-        ),
-      ),
-    );
-  }
-}
-
-class _OutlineChip extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final Color color;
-
-  const _OutlineChip({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.color = const Color(0xFF818CF8),
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: color.withValues(alpha: 0.3)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 16, color: color),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                color: color,
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-Color _parseColor(String hex) {
-  try {
-    final buffer = StringBuffer();
-    final clean = hex.replaceFirst('#', '');
-    if (clean.length == 6) buffer.write('ff');
-    buffer.write(clean);
-    return Color(int.parse(buffer.toString(), radix: 16));
-  } catch (_) {
-    return const Color(0xFF6366F1);
   }
 }

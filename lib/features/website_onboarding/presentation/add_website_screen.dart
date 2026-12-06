@@ -1,25 +1,23 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/color_utils.dart';
+import '../../../core/widgets/app_icon_avatar.dart';
 import '../../../platform/metadata_fetcher.dart';
 import '../../../platform/shortcut_channel.dart';
+import '../../../platform/system_channel.dart';
 import '../../website_app/domain/web_app.dart';
 import '../../website_app/presentation/web_app_provider.dart';
-import 'package:go_router/go_router.dart';
 
-// ─── State Machine ─────────────────────────────────────────────────────────────
+enum _OnboardingStep { enterUrl, fetching, review }
 
-enum _OnboardingStep { enterUrl, fetching, review, done }
-
-// ─── Screen ────────────────────────────────────────────────────────────────────
-
-/// The "Add Website" flow. Guides the user through:
-///   1. Entering a URL
-///   2. Fetching site metadata (title, favicon, theme color)
-///   3. Reviewing + customizing the WebApp
-///   4. Confirming installation
+/// Guides the user through turning any URL into an isolated Web2Dock app:
+///   1. Enter website address
+///   2. Fetch metadata (title, favicon, theme color)
+///   3. Customize identity, category, security toggles & install
 class AddWebsiteScreen extends ConsumerStatefulWidget {
   const AddWebsiteScreen({super.key});
 
@@ -27,39 +25,34 @@ class AddWebsiteScreen extends ConsumerStatefulWidget {
   ConsumerState<AddWebsiteScreen> createState() => _AddWebsiteScreenState();
 }
 
-class _AddWebsiteScreenState extends ConsumerState<AddWebsiteScreen>
-    with TickerProviderStateMixin {
+class _AddWebsiteScreenState extends ConsumerState<AddWebsiteScreen> {
   _OnboardingStep _step = _OnboardingStep.enterUrl;
 
   final _urlController = TextEditingController();
   final _urlFocusNode = FocusNode();
+  final _nameController = TextEditingController();
 
   WebsiteMetadata? _metadata;
   String? _fetchError;
 
-  // Review form state
-  late TextEditingController _nameController;
   bool _shieldEnabled = true;
   bool _desktopMode = false;
   bool _isIncognito = false;
+  bool _isBiometricLocked = false;
+  bool _biometricAvailable = false;
   bool _pinShortcut = true;
-  String _selectedCategory = '';
-  
-  String? _pendingIconPath;
+  bool _isInstalling = false;
 
-  late final AnimationController _fadeCtrl;
-  late final Animation<double> _fadeAnim;
+  /// Stores category ID (never display name).
+  String _selectedCategoryId = '';
+  String? _pendingIconPath;
 
   @override
   void initState() {
     super.initState();
-    _nameController = TextEditingController();
-    _fadeCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 350),
-    );
-    _fadeAnim = CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut);
-    _fadeCtrl.forward();
+    SystemChannel.isBiometricAvailable().then((available) {
+      if (mounted) setState(() => _biometricAvailable = available);
+    });
   }
 
   @override
@@ -67,11 +60,8 @@ class _AddWebsiteScreenState extends ConsumerState<AddWebsiteScreen>
     _urlController.dispose();
     _urlFocusNode.dispose();
     _nameController.dispose();
-    _fadeCtrl.dispose();
     super.dispose();
   }
-
-  // ─── Logic ───────────────────────────────────────────────────────────────────
 
   Future<void> _startFetch() async {
     final raw = _urlController.text.trim();
@@ -84,17 +74,19 @@ class _AddWebsiteScreenState extends ConsumerState<AddWebsiteScreen>
 
     try {
       final meta = await MetadataFetcher.fetch(raw);
+      if (!mounted) return;
       setState(() {
         _metadata = meta;
-        _nameController.text = meta.title.isNotEmpty ? meta.title : _hostLabel(meta.resolvedUrl);
+        _nameController.text = meta.title.isNotEmpty
+            ? meta.title
+            : _hostLabel(meta.resolvedUrl);
         _step = _OnboardingStep.review;
       });
-      _fadeCtrl
-        ..reset()
-        ..forward();
-    } catch (e) {
+    } catch (_) {
+      if (!mounted) return;
       setState(() {
-        _fetchError = 'Could not reach that website. Check the URL and try again.';
+        _fetchError =
+            'Could not reach that website. Check the address and your connection.';
         _step = _OnboardingStep.enterUrl;
       });
     }
@@ -122,27 +114,43 @@ class _AddWebsiteScreenState extends ConsumerState<AddWebsiteScreen>
     final dest = File('${iconsDir.path}/$fileName');
     await File(xFile.path).copy(dest.path);
 
-    setState(() {
-      _pendingIconPath = dest.path;
-    });
+    // Delete any previously picked unsaved icon
+    if (_pendingIconPath != null && _pendingIconPath != dest.path) {
+      try {
+        final prev = File(_pendingIconPath!);
+        if (await prev.exists()) await prev.delete();
+      } catch (_) {}
+    }
+
+    if (mounted) {
+      setState(() => _pendingIconPath = dest.path);
+    }
   }
 
-  void _resetIcon() {
-    setState(() {
-      _pendingIconPath = null;
-    });
+  Future<void> _resetIcon() async {
+    final oldPath = _pendingIconPath;
+    setState(() => _pendingIconPath = null);
+    if (oldPath != null) {
+      try {
+        final file = File(oldPath);
+        if (await file.exists()) await file.delete();
+      } catch (_) {}
+    }
   }
 
   Future<void> _installApp() async {
     final meta = _metadata;
-    if (meta == null) return;
+    if (meta == null || _isInstalling) return;
+    setState(() => _isInstalling = true);
+
+    final appName = _nameController.text.trim().isNotEmpty
+        ? _nameController.text.trim()
+        : _hostLabel(meta.resolvedUrl);
 
     final app = WebApp(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
       url: meta.resolvedUrl,
-      name: _nameController.text.trim().isNotEmpty
-          ? _nameController.text.trim()
-          : _hostLabel(meta.resolvedUrl),
+      name: appName,
       faviconUrl: meta.faviconUrl,
       customIconPath: _pendingIconPath ?? '',
       themeColorHex: meta.themeColorHex.isNotEmpty
@@ -151,8 +159,9 @@ class _AddWebsiteScreenState extends ConsumerState<AddWebsiteScreen>
       shieldEnabled: _shieldEnabled,
       desktopMode: _desktopMode,
       isIncognito: _isIncognito,
-      shortcutInstalled: _pinShortcut,
-      category: _selectedCategory,
+      isBiometricLocked: _isBiometricLocked,
+      shortcutInstalled: false,
+      category: _selectedCategoryId,
       lastUsed: DateTime.now(),
     );
 
@@ -161,41 +170,42 @@ class _AddWebsiteScreenState extends ConsumerState<AddWebsiteScreen>
     if (_pinShortcut) {
       final status = await ShortcutChannel.pinShortcut(
         appId: app.id,
-        appName: app.name,
+        appName: app.effectiveDisplayName,
         themeColor: app.themeColorHex,
         faviconUrl: app.faviconUrl,
+        customIconPath: app.customIconPath,
       );
 
-      if (status != 'SUCCESS') {
+      if (!mounted) return;
+      if (status == 'SUCCESS') {
+        await ref
+            .read(webAppNotifierProvider.notifier)
+            .markShortcutInstalled(app.id);
         if (mounted) {
-          await showDialog(
-            context: context,
-            builder: (ctx) => AlertDialog(
-              backgroundColor: const Color(0xFF1E293B),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              title: const Text('Shortcut Pinning Failed', style: TextStyle(color: Colors.white)),
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
               content: Text(
-                _getShortcutErrorExplanation(status, app.name),
-                style: const TextStyle(color: Colors.white70),
+                'Pin request sent for "${app.effectiveDisplayName}". Check your launcher.',
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('OK', style: TextStyle(color: Color(0xFF6366F1))),
-                ),
-              ],
             ),
           );
         }
       } else {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Pin request sent for "${app.name}". Check your launcher.'),
-              backgroundColor: const Color(0xFF6366F1),
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Shortcut Pinning Unavailable'),
+            content: Text(
+              _shortcutErrorMessage(status, app.effectiveDisplayName),
             ),
-          );
-        }
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        );
       }
     }
 
@@ -204,659 +214,341 @@ class _AddWebsiteScreenState extends ConsumerState<AddWebsiteScreen>
     }
   }
 
-  String _getShortcutErrorExplanation(String status, String appName) {
+  String _shortcutErrorMessage(String status, String appName) {
     if (status == 'NOT_SUPPORTED') {
-      return 'Your launcher or device does not support pinning home screen shortcuts. '
-          'You can still launch "$appName" directly from the WebFuseX Library.';
-    } else if (status == 'FAILED') {
-      return 'The system launcher rejected the pinning request. '
-          'Please verify launcher permissions or retry later from app settings.';
-    } else if (status.startsWith('ERROR_')) {
-      final errorDetail = status.replaceFirst('ERROR_', '');
-      return 'An unexpected error occurred during shortcut creation: $errorDetail\n\n'
-          'You can retry later from the app settings.';
+      return 'Your launcher does not support pinning home screen shortcuts. '
+          'You can still launch "$appName" directly from Web2Dock.';
     }
-    return 'Could not create home screen shortcut (Status: $status). '
-        'You can retry pinning it later from app settings.';
+    if (status == 'FAILED') {
+      return 'Your launcher declined the shortcut request. '
+          'You can retry anytime from the app menu in Web2Dock.';
+    }
+    if (status.startsWith('ERROR_')) {
+      return 'Shortcut error: ${status.replaceFirst('ERROR_', '')}. '
+          'You can retry from the app settings menu.';
+    }
+    return 'Could not create home screen shortcut ($status).';
   }
-
-  // ─── Build ───────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
+    final title = switch (_step) {
+      _OnboardingStep.enterUrl => 'Add Website',
+      _OnboardingStep.fetching => 'Fetching Site Info…',
+      _OnboardingStep.review => 'Customize WebApp',
+    };
+
     return Scaffold(
-      backgroundColor: const Color(0xFF0F172A),
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.close, color: Colors.white70),
-          onPressed: () => context.pop(),
-        ),
-        title: Text(
-          _stepTitle,
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-            color: Colors.white,
+          icon: Icon(
+            _step == _OnboardingStep.review
+                ? Icons.arrow_back_rounded
+                : Icons.close_rounded,
           ),
+          onPressed: () {
+            if (_step == _OnboardingStep.review) {
+              setState(() => _step = _OnboardingStep.enterUrl);
+            } else {
+              context.pop();
+            }
+          },
         ),
+        title: Text(title),
       ),
       body: SafeArea(
-        child: FadeTransition(
-          opacity: _fadeAnim,
-          child: _buildBody(),
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          child: _step == _OnboardingStep.review
+              ? _buildReviewStep(context)
+              : _buildUrlStep(context),
         ),
       ),
     );
   }
 
-  String get _stepTitle {
-    switch (_step) {
-      case _OnboardingStep.enterUrl:
-        return 'Add Website';
-      case _OnboardingStep.fetching:
-        return 'Fetching…';
-      case _OnboardingStep.review:
-        return 'Customize';
-      case _OnboardingStep.done:
-        return 'Done';
-    }
-  }
-
-  Widget _buildBody() {
-    switch (_step) {
-      case _OnboardingStep.enterUrl:
-      case _OnboardingStep.fetching:
-        return _buildUrlStep();
-      case _OnboardingStep.review:
-        return _buildReviewStep();
-      case _OnboardingStep.done:
-        return const SizedBox.shrink();
-    }
-  }
-
-  // ─── Step 1: Enter URL ───────────────────────────────────────────────────────
-
-  Widget _buildUrlStep() {
+  Widget _buildUrlStep(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
     final isFetching = _step == _OnboardingStep.fetching;
 
     return Padding(
+      key: const ValueKey('url_step'),
       padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SizedBox(height: 16),
-          const Text(
-            'Enter the website address',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
+          const SizedBox(height: 12),
+          Text(
+            'Turn any website into an app',
+            style: textTheme.headlineSmall?.copyWith(
+              fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 8),
-          const Text(
-            'WebFuseX will fetch the name, icon, and theme automatically.',
-            style: TextStyle(color: Colors.white54, fontSize: 15),
+          Text(
+            'Web2Dock isolates cookies and storage per app and fetches the site icon and theme color automatically.',
+            style: textTheme.bodyMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
           ),
-          const SizedBox(height: 32),
-          _UrlInputField(
+          const SizedBox(height: 28),
+          TextField(
             controller: _urlController,
             focusNode: _urlFocusNode,
             enabled: !isFetching,
-            error: _fetchError,
-            onSubmitted: _startFetch,
+            autofocus: true,
+            keyboardType: TextInputType.url,
+            textInputAction: TextInputAction.go,
+            decoration: InputDecoration(
+              labelText: 'Website URL',
+              hintText: 'e.g. wikipedia.org or youtube.com',
+              prefixIcon: const Icon(Icons.language_rounded),
+              errorText: _fetchError,
+              border: const OutlineInputBorder(),
+            ),
+            onSubmitted: (_) => _startFetch(),
           ),
-          const SizedBox(height: 16),
-          if (_fetchError != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 16),
+          const Spacer(),
+          SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: FilledButton(
+              onPressed: isFetching ? null : _startFetch,
+              child: isFetching
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2.5),
+                    )
+                  : const Text(
+                      'Continue',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReviewStep(BuildContext context) {
+    final meta = _metadata!;
+    final themeColor = parseHexColor(meta.themeColorHex);
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final categories = ref.watch(webAppNotifierProvider).sortedCategories;
+
+    return SingleChildScrollView(
+      key: const ValueKey('review_step'),
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
-                  const Icon(Icons.error_outline, color: Colors.redAccent, size: 16),
-                  const SizedBox(width: 8),
+                  Column(
+                    children: [
+                      AppIconAvatar(
+                        faviconUrl: meta.faviconUrl,
+                        customIconPath: _pendingIconPath ?? '',
+                        themeColor: themeColor,
+                        size: 64,
+                        borderRadius: 16,
+                        fallbackLabel: _nameController.text,
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: _pickFromGallery,
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        child: const Text('Change Icon'),
+                      ),
+                      if (_pendingIconPath != null)
+                        TextButton(
+                          onPressed: _resetIcon,
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          child: Text(
+                            'Reset',
+                            style: TextStyle(color: scheme.onSurfaceVariant),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(width: 16),
                   Expanded(
-                    child: Text(
-                      _fetchError!,
-                      style: const TextStyle(color: Colors.redAccent, fontSize: 13),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TextField(
+                          controller: _nameController,
+                          style: textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'App Name',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          meta.resolvedUrl,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
-          const Spacer(),
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: ElevatedButton(
-              onPressed: isFetching ? null : _startFetch,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF6366F1),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                disabledBackgroundColor: const Color(0xFF6366F1).withValues(alpha: 0.5),
-              ),
-              child: isFetching
-                  ? const SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.5,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Text(
-                      'Continue',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                    ),
+          ),
+          const SizedBox(height: 20),
+
+          Text(
+            'CATEGORY',
+            style: textTheme.labelSmall?.copyWith(
+              color: scheme.primary,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.0,
             ),
           ),
-          const SizedBox(height: 16),
-        ],
-      ),
-    );
-  }
-
-  // ─── Step 2: Review ──────────────────────────────────────────────────────────
-
-  Widget _buildReviewStep() {
-    final meta = _metadata!;
-    final themeColor = _parseColor(meta.themeColorHex);
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // App Identity Card
-          _AppIdentityCard(
-            metadata: meta,
-            nameController: _nameController,
-            themeColor: themeColor,
-            pendingIconPath: _pendingIconPath,
-            onPickIcon: _pickFromGallery,
-            onResetIcon: _pendingIconPath != null ? _resetIcon : null,
-          ),
-          const SizedBox(height: 24),
-
-          // Category selection
-          const Text(
-            'Category',
-            style: TextStyle(
-              color: Colors.white70,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.8,
-            ),
-          ),
-          const SizedBox(height: 12),
-          _CategorySelector(
-            selectedCategory: _selectedCategory,
-            onCategorySelected: (cat) => setState(() => _selectedCategory = cat),
-          ),
-          const SizedBox(height: 24),
-
-          // Settings
-          const Text(
-            'App Settings',
-            style: TextStyle(
-              color: Colors.white70,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.8,
-            ),
-          ),
-          const SizedBox(height: 12),
-          _SettingsCard(
-            shieldEnabled: _shieldEnabled,
-            desktopMode: _desktopMode,
-            isIncognito: _isIncognito,
-            pinShortcut: _pinShortcut,
-            themeColor: themeColor,
-            onShieldChanged: (v) => setState(() => _shieldEnabled = v),
-            onDesktopModeChanged: (v) => setState(() => _desktopMode = v),
-            onIncognitoChanged: (v) => setState(() => _isIncognito = v),
-            onPinShortcutChanged: (v) => setState(() => _pinShortcut = v),
-          ),
-          const SizedBox(height: 32),
-
-          // Install button
-          SizedBox(
-            width: double.infinity,
-            height: 56,
-            child: ElevatedButton.icon(
-              onPressed: _installApp,
-              icon: const Icon(Icons.add_to_home_screen),
-              label: const Text(
-                'Add to WebFuseX',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: themeColor,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-        ],
-      ),
-    );
-  }
-}
-
-// ─── Sub-widgets ─────────────────────────────────────────────────────────────
-
-class _UrlInputField extends StatelessWidget {
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final bool enabled;
-  final String? error;
-  final VoidCallback onSubmitted;
-
-  const _UrlInputField({
-    required this.controller,
-    required this.focusNode,
-    required this.enabled,
-    required this.error,
-    required this.onSubmitted,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: error != null
-              ? Colors.redAccent.withValues(alpha: 0.6)
-              : Colors.white.withValues(alpha: 0.12),
-          width: 1.5,
-        ),
-      ),
-      child: TextField(
-        controller: controller,
-        focusNode: focusNode,
-        enabled: enabled,
-        autofocus: true,
-        keyboardType: TextInputType.url,
-        textInputAction: TextInputAction.go,
-        style: const TextStyle(color: Colors.white, fontSize: 16),
-        decoration: InputDecoration(
-          hintText: 'e.g. hianime.to or youtube.com',
-          hintStyle: const TextStyle(color: Colors.white30, fontSize: 15),
-          prefixIcon: const Icon(Icons.language, color: Colors.white38, size: 20),
-          border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        ),
-        onSubmitted: (_) => onSubmitted(),
-      ),
-    );
-  }
-}
-
-class _AppIdentityCard extends StatelessWidget {
-  final WebsiteMetadata metadata;
-  final TextEditingController nameController;
-  final Color themeColor;
-  final String? pendingIconPath;
-  final VoidCallback onPickIcon;
-  final VoidCallback? onResetIcon;
-
-  const _AppIdentityCard({
-    required this.metadata,
-    required this.nameController,
-    required this.themeColor,
-    required this.pendingIconPath,
-    required this.onPickIcon,
-    this.onResetIcon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: themeColor.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: themeColor.withValues(alpha: 0.25),
-          width: 1.5,
-        ),
-      ),
-      child: Row(
-        children: [
-          // Favicon & Icon Controls
-          Column(
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              _FaviconWidget(
-                faviconUrl: metadata.faviconUrl,
-                iconPath: pendingIconPath,
-                themeColor: themeColor,
-                size: 64,
+              ChoiceChip(
+                label: const Text('None'),
+                selected: _selectedCategoryId.isEmpty,
+                onSelected: (_) => setState(() => _selectedCategoryId = ''),
               ),
-              const SizedBox(height: 12),
-              GestureDetector(
-                onTap: onPickIcon,
-                child: const Text('Change Icon', style: TextStyle(color: Color(0xFF818CF8), fontSize: 12, fontWeight: FontWeight.w600)),
-              ),
-              if (onResetIcon != null) ...[
-                const SizedBox(height: 6),
-                GestureDetector(
-                  onTap: onResetIcon,
-                  child: const Text('Reset', style: TextStyle(color: Colors.white54, fontSize: 12)),
+              for (final cat in categories)
+                ChoiceChip(
+                  label: Text('${cat.emoji} ${cat.name}'),
+                  selected: _selectedCategoryId == cat.id,
+                  onSelected: (_) =>
+                      setState(() => _selectedCategoryId = cat.id),
                 ),
-              ],
             ],
           ),
-          const SizedBox(width: 16),
-          Expanded(
+          const SizedBox(height: 20),
+
+          Text(
+            'APP OPTIONS',
+            style: textTheme.labelSmall?.copyWith(
+              color: scheme.primary,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.0,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Card(
+            margin: EdgeInsets.zero,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Editable name field
-                TextField(
-                  controller: nameController,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    contentPadding: EdgeInsets.zero,
-                    border: InputBorder.none,
-                    hintText: 'App Name',
-                    hintStyle: TextStyle(color: Colors.white38),
-                  ),
+                SwitchListTile(
+                  secondary: Icon(Icons.shield_outlined, color: scheme.primary),
+                  title: const Text('Web2Dock Shield'),
+                  subtitle: const Text('Block ads, pop-ups, and trackers'),
+                  value: _shieldEnabled,
+                  onChanged: (v) => setState(() => _shieldEnabled = v),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  metadata.resolvedUrl,
-                  style: const TextStyle(color: Colors.white38, fontSize: 12),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: Icon(
+                    Icons.desktop_windows_outlined,
+                    color: scheme.secondary,
+                  ),
+                  title: const Text('Desktop Mode'),
+                  subtitle: const Text('Request the desktop site layout'),
+                  value: _desktopMode,
+                  onChanged: (v) => setState(() => _desktopMode = v),
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: Icon(
+                    Icons.visibility_off_outlined,
+                    color: scheme.tertiary,
+                  ),
+                  title: const Text('Incognito Session'),
+                  subtitle: const Text(
+                    'Wipe isolated profile when the app closes',
+                  ),
+                  value: _isIncognito,
+                  onChanged: (v) => setState(() => _isIncognito = v),
+                ),
+                if (_biometricAvailable) ...[
+                  const Divider(height: 1),
+                  SwitchListTile(
+                    secondary: Icon(
+                      Icons.fingerprint_rounded,
+                      color: scheme.primary,
+                    ),
+                    title: const Text('Biometric Lock'),
+                    subtitle: const Text(
+                      'Require fingerprint, face, or PIN to open',
+                    ),
+                    value: _isBiometricLocked,
+                    onChanged: (v) => setState(() => _isBiometricLocked = v),
+                  ),
+                ],
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: Icon(
+                    Icons.add_to_home_screen_rounded,
+                    color: scheme.primary,
+                  ),
+                  title: const Text('Pin to Home Screen'),
+                  subtitle: const Text('Add a launcher icon for quick access'),
+                  value: _pinShortcut,
+                  onChanged: (v) => setState(() => _pinShortcut = v),
                 ),
               ],
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
+          const SizedBox(height: 24),
 
-class _FaviconWidget extends StatelessWidget {
-  final String faviconUrl;
-  final String? iconPath;
-  final Color themeColor;
-  final double size;
-
-  const _FaviconWidget({
-    required this.faviconUrl,
-    this.iconPath,
-    required this.themeColor,
-    required this.size,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: themeColor.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
-        child: _buildImage(),
-      ),
-    );
-  }
-  
-  Widget _buildImage() {
-    if (iconPath != null && iconPath!.isNotEmpty) {
-      return Image.file(
-        File(iconPath!),
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) => _fallbackIcon(size, themeColor),
-      );
-    }
-    if (faviconUrl.isNotEmpty) {
-      return Image.network(
-        faviconUrl,
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) => _fallbackIcon(size, themeColor),
-      );
-    }
-    return _fallbackIcon(size, themeColor);
-  }
-
-  Widget _fallbackIcon(double size, Color color) {
-    return Icon(Icons.language, color: color, size: size * 0.5);
-  }
-}
-
-class _SettingsCard extends StatelessWidget {
-  final bool shieldEnabled;
-  final bool desktopMode;
-  final bool isIncognito;
-  final bool pinShortcut;
-  final Color themeColor;
-  final ValueChanged<bool> onShieldChanged;
-  final ValueChanged<bool> onDesktopModeChanged;
-  final ValueChanged<bool> onIncognitoChanged;
-  final ValueChanged<bool> onPinShortcutChanged;
-
-  const _SettingsCard({
-    required this.shieldEnabled,
-    required this.desktopMode,
-    required this.isIncognito,
-    required this.pinShortcut,
-    required this.themeColor,
-    required this.onShieldChanged,
-    required this.onDesktopModeChanged,
-    required this.onIncognitoChanged,
-    required this.onPinShortcutChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.04),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-      ),
-      child: Column(
-        children: [
-          _SettingsTile(
-            icon: Icons.security,
-            iconColor: Colors.greenAccent,
-            title: 'WebFuseX Shield',
-            subtitle: 'Block ads and trackers',
-            value: shieldEnabled,
-            onChanged: onShieldChanged,
-            activeColor: Colors.greenAccent,
-            isFirst: true,
-          ),
-          _SettingsDivider(),
-          _SettingsTile(
-            icon: Icons.desktop_windows_outlined,
-            iconColor: Colors.blueAccent,
-            title: 'Desktop Mode',
-            subtitle: 'Request the desktop version',
-            value: desktopMode,
-            onChanged: onDesktopModeChanged,
-            activeColor: themeColor,
-          ),
-          _SettingsDivider(),
-          _SettingsTile(
-            icon: Icons.visibility_off_outlined,
-            iconColor: Colors.purpleAccent,
-            title: 'Incognito',
-            subtitle: 'Clear storage when closed',
-            value: isIncognito,
-            onChanged: onIncognitoChanged,
-            activeColor: Colors.purpleAccent,
-          ),
-          _SettingsDivider(),
-          _SettingsTile(
-            icon: Icons.add_to_home_screen_outlined,
-            iconColor: Colors.amberAccent,
-            title: 'Pin to Home Screen',
-            subtitle: 'Add application icon to launcher',
-            value: pinShortcut,
-            onChanged: onPinShortcutChanged,
-            activeColor: Colors.amberAccent,
-            isLast: true,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SettingsTile extends StatelessWidget {
-  final IconData icon;
-  final Color iconColor;
-  final String title;
-  final String subtitle;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-  final Color activeColor;
-  final bool isFirst;
-  final bool isLast;
-
-  const _SettingsTile({
-    required this.icon,
-    required this.iconColor,
-    required this.title,
-    required this.subtitle,
-    required this.value,
-    required this.onChanged,
-    required this.activeColor,
-    this.isFirst = false,
-    this.isLast = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        top: isFirst ? 4 : 0,
-        bottom: isLast ? 4 : 0,
-      ),
-      child: SwitchListTile(
-        secondary: Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: iconColor.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Icon(icon, color: iconColor, size: 18),
-        ),
-        title: Text(
-          title,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 15,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        subtitle: Text(
-          subtitle,
-          style: const TextStyle(color: Colors.white38, fontSize: 12),
-        ),
-        value: value,
-        onChanged: onChanged,
-        activeThumbColor: activeColor,
-      ),
-    );
-  }
-}
-
-class _SettingsDivider extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Divider(
-      height: 1,
-      indent: 64,
-      endIndent: 16,
-      color: Colors.white.withValues(alpha: 0.06),
-    );
-  }
-}
-
-// ─── Utilities ───────────────────────────────────────────────────────────────
-
-Color _parseColor(String hex) {
-  try {
-    final buffer = StringBuffer();
-    final clean = hex.replaceFirst('#', '');
-    if (clean.length == 6) buffer.write('ff');
-    buffer.write(clean);
-    return Color(int.parse(buffer.toString(), radix: 16));
-  } catch (_) {
-    return const Color(0xFF6366F1);
-  }
-}
-
-class _CategorySelector extends ConsumerWidget {
-  final String selectedCategory;
-  final ValueChanged<String> onCategorySelected;
-
-  const _CategorySelector({
-    required this.selectedCategory,
-    required this.onCategorySelected,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final categories = ref.watch(webAppNotifierProvider).sortedCategories;
-    
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.04),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: selectedCategory.isEmpty ? null : selectedCategory,
-          hint: const Text('Select a Category (Optional)', style: TextStyle(color: Colors.white54)),
-          isExpanded: true,
-          dropdownColor: const Color(0xFF1E293B),
-          icon: const Icon(Icons.arrow_drop_down, color: Colors.white54),
-          items: [
-            const DropdownMenuItem<String>(
-              value: '',
-              child: Text('None', style: TextStyle(color: Colors.white)),
+          SizedBox(
+            width: double.infinity,
+            height: 54,
+            child: FilledButton.icon(
+              onPressed: _isInstalling ? null : _installApp,
+              icon: _isInstalling
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.add_circle_outline_rounded),
+              label: Text(
+                _isInstalling ? 'Installing…' : 'Add to Web2Dock',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
-            ...categories.map((cat) {
-              return DropdownMenuItem<String>(
-                value: cat.name,
-                child: Text('${cat.emoji} ${cat.name}', style: const TextStyle(color: Colors.white)),
-              );
-            }),
-          ],
-          onChanged: (val) {
-            if (val != null) onCategorySelected(val);
-          },
-        ),
+          ),
+          const SizedBox(height: 16),
+        ],
       ),
     );
   }

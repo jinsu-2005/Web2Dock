@@ -1,1731 +1,755 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import '../../settings/domain/app_settings.dart';
-import '../../settings/presentation/app_settings_provider.dart';
-import 'website_permissions_screen.dart';
-import '../../shield/data/filter_list_manager.dart';
-import '../../shield/data/filter_list_urls.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../../platform/shield_channel.dart';
+import '../../../platform/storage_channel.dart';
+import '../../../platform/system_channel.dart';
+import '../../backup/data/backup_service.dart';
+import '../../shield/data/filter_list_manager.dart';
+import '../../website_app/presentation/web_app_provider.dart';
+import '../../website_library/presentation/default_library_provider.dart';
+import '../domain/app_settings.dart';
+import 'app_settings_provider.dart';
+import 'filter_lists_screen.dart';
+import 'permissions_provider.dart';
+import 'website_permissions_screen.dart';
 
-/// Advanced Settings â€” a full-page settings screen with all browser options.
 class AdvancedSettingsScreen extends ConsumerStatefulWidget {
   const AdvancedSettingsScreen({super.key});
 
   @override
-  ConsumerState<AdvancedSettingsScreen> createState() =>
-      _AdvancedSettingsScreenState();
+  ConsumerState<AdvancedSettingsScreen> createState() => _AdvancedSettingsScreenState();
 }
 
-class _AdvancedSettingsScreenState
-    extends ConsumerState<AdvancedSettingsScreen> {
-  static const _nativeChannel = MethodChannel('com.webnest/settings');
-
+class _AdvancedSettingsScreenState extends ConsumerState<AdvancedSettingsScreen> {
   bool _isUpdatingLists = false;
+  PrivateDnsStatus _dnsStatus = const PrivateDnsStatus(supported: false, active: false, server: '');
+  ShieldStats _shieldStats = const ShieldStats();
+  bool _multiProfileSupported = false;
 
-  // â”€â”€â”€ Native helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-  Future<void> _clearCache() async {
-    try {
-      await _nativeChannel.invokeMethod('clearCache');
-    } catch (_) {}
-    if (mounted) {
-      _showSnack('Cache cleared.');
-    }
+  @override
+  void initState() {
+    super.initState();
+    _loadDiagnostics();
   }
 
-  Future<void> _clearCookies() async {
-    try {
-      await _nativeChannel.invokeMethod('clearCookies');
-    } catch (_) {}
-    if (mounted) {
-      _showSnack('Cookies cleared.');
-    }
+  Future<void> _loadDiagnostics() async {
+    final results = await Future.wait([
+      SystemChannel.getPrivateDnsStatus(),
+      ShieldChannel.getStats(),
+      SystemChannel.isMultiProfileSupported(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _dnsStatus = results[0] as PrivateDnsStatus;
+      _shieldStats = results[1] as ShieldStats;
+      _multiProfileSupported = results[2] as bool;
+    });
   }
 
-  Future<void> _clearAllData() async {
-    try {
-      await _nativeChannel.invokeMethod('clearAllData');
-    } catch (_) {}
-    if (mounted) {
-      _showSnack('All browsing data cleared.');
-    }
-  }
-
-  Future<void> _clearWebStorage() async {
-    try {
-      await _nativeChannel.invokeMethod('clearWebStorage');
-    } catch (_) {}
-    if (mounted) {
-      _showSnack('Website storage cleared.');
-    }
+  void _snack(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   Future<void> _updateFilterLists() async {
     if (_isUpdatingLists) return;
     setState(() => _isUpdatingLists = true);
     try {
-      final paths = await FilterListManager.updateEnabledLists(
-        FilterListUrls.defaults,
-      );
-      await ShieldChannel.loadFilterLists(paths);
+      final settings = ref.read(appSettingsProvider);
+      final stats = await FilterListManager.syncWithEngine(settings, forceDownload: true);
       await ref.read(appSettingsProvider.notifier).markFilterListsUpdated();
-      if (mounted)
-        _showSnack('Filter lists updated (${paths.length} lists loaded).');
+      if (!mounted) return;
+      setState(() => _shieldStats = stats);
+      _snack('Updated ${stats.loadedFiles} lists (${stats.networkRules} network rules).');
     } catch (_) {
-      if (mounted)
-        _showSnack('Could not update filter lists. Check your connection.');
+      _snack('Could not update filter lists. Check your connection.');
     } finally {
       if (mounted) setState(() => _isUpdatingLists = false);
     }
   }
 
-  void _showSnack(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: const Color(0xFF1E293B),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
-
-  void _showJsWarning(bool newValue, AppSettings settings) {
-    if (!newValue) {
-      // Disabling JS â€” show warning
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: const Color(0xFF1E293B),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: const Text(
-            'âš ï¸ Disable JavaScript?',
-            style: TextStyle(color: Colors.white),
-          ),
-          content: const Text(
-            'Disabling JavaScript will break most modern websites. '
-            'Features like login forms, video playback, and dynamic content will stop working.\n\n'
-            'Only proceed if you understand the impact.',
-            style: TextStyle(color: Colors.white70),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text(
-                'Cancel',
-                style: TextStyle(color: Colors.white54),
-              ),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                ref
-                    .read(appSettingsProvider.notifier)
-                    .setJavascriptEnabled(false);
-              },
-              child: const Text(
-                'Disable Anyway',
-                style: TextStyle(color: Colors.redAccent),
-              ),
-            ),
-          ],
+  Future<void> _exportBackup() async {
+    try {
+      final lib = ref.read(webAppNotifierProvider);
+      final settings = ref.read(appSettingsProvider);
+      final perms = ref.read(permissionsProvider);
+      final jsonText = BackupService.encodeBackup(
+        BackupPayload(
+          apps: lib.apps,
+          folders: lib.folders,
+          categories: lib.categories,
+          settings: settings,
+          permissions: perms,
         ),
       );
-    } else {
-      ref.read(appSettingsProvider.notifier).setJavascriptEnabled(true);
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/web2dock_backup.json');
+      await file.writeAsString(jsonText);
+
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: 'application/json')],
+          subject: 'Web2Dock Backup',
+        ),
+      );
+    } catch (e) {
+      _snack('Backup export failed: $e');
     }
   }
 
-  void _showHwAccelWarning(bool newValue) {
-    if (!newValue) {
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: const Color(0xFF1E293B),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+  Future<void> _showImportBackupDialog() async {
+    final ctrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Restore Backup (JSON)'),
+        content: TextField(
+          controller: ctrl,
+          maxLines: 8,
+          decoration: const InputDecoration(
+            hintText: 'Paste exported Web2Dock JSON backup here…',
+            border: OutlineInputBorder(),
           ),
-          title: const Text(
-            'âš ï¸ Disable Hardware Acceleration?',
-            style: TextStyle(color: Colors.white),
-          ),
-          content: const Text(
-            'Software rendering significantly impacts scrolling and video performance. '
-            'Only disable this if you experience rendering glitches on your device.',
-            style: TextStyle(color: Colors.white70),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text(
-                'Cancel',
-                style: TextStyle(color: Colors.white54),
-              ),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                ref
-                    .read(appSettingsProvider.notifier)
-                    .setHardwareAcceleration(false);
-              },
-              child: const Text(
-                'Disable Anyway',
-                style: TextStyle(color: Colors.orangeAccent),
-              ),
-            ),
-          ],
         ),
-      );
-    } else {
-      ref.read(appSettingsProvider.notifier).setHardwareAcceleration(true);
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Restore')),
+        ],
+      ),
+    );
+    final raw = ctrl.text.trim();
+    ctrl.dispose();
+
+    if (confirmed != true || raw.isEmpty) return;
+    try {
+      final payload = BackupService.decodeBackup(raw);
+      await ref.read(webAppNotifierProvider.notifier).restoreLibrary(
+            apps: payload.apps,
+            folders: payload.folders,
+            categories: payload.categories,
+          );
+      await ref.read(appSettingsProvider.notifier).updateSettings(payload.settings);
+      await FilterListManager.syncWithEngine(payload.settings);
+      _snack('Restored ${payload.apps.length} apps and settings.');
+    } catch (e) {
+      _snack('Invalid backup JSON: $e');
     }
   }
 
-  void _showDnsDialog(AppSettings settings) {
-    DnsMode selected = settings.dnsMode;
-
-    showDialog(
+  Future<void> _showCustomCatalogFeedsDialog() async {
+    final ctrl = TextEditingController();
+    final added = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          backgroundColor: const Color(0xFF1E293B),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: const Text(
-            'DNS Selection',
-            style: TextStyle(color: Colors.white),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                RadioListTile<DnsMode>(
-                  title: const Text(
-                    'System DNS',
-                    style: TextStyle(color: Colors.white),
-                  ),
-                  subtitle: const Text(
-                    'Use device default',
-                    style: TextStyle(color: Colors.white54, fontSize: 12),
-                  ),
-                  value: DnsMode.system,
-                  groupValue: selected,
-                  activeColor: const Color(0xFF818CF8),
-                  onChanged: (v) => setDialogState(() => selected = v!),
-                ),
-                RadioListTile<DnsMode>(
-                  title: const Text(
-                    'AdGuard DNS',
-                    style: TextStyle(color: Colors.white),
-                  ),
-                  subtitle: const Text(
-                    'Blocks ads, trackers, and phishing',
-                    style: TextStyle(color: Colors.white54, fontSize: 12),
-                  ),
-                  value: DnsMode.adguard,
-                  groupValue: selected,
-                  activeColor: const Color(0xFF818CF8),
-                  onChanged: (v) => setDialogState(() => selected = v!),
-                ),
-                RadioListTile<DnsMode>(
-                  title: const Text(
-                    'AdGuard Family',
-                    style: TextStyle(color: Colors.white),
-                  ),
-                  subtitle: const Text(
-                    'Blocks ads + adult content',
-                    style: TextStyle(color: Colors.white54, fontSize: 12),
-                  ),
-                  value: DnsMode.adguardFamily,
-                  groupValue: selected,
-                  activeColor: const Color(0xFF818CF8),
-                  onChanged: (v) => setDialogState(() => selected = v!),
-                ),
-                if (selected != DnsMode.system)
-                  Container(
-                    margin: const EdgeInsets.only(top: 16),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.amber.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: Colors.amber.withValues(alpha: 0.25),
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.info_outline, color: Colors.amberAccent, size: 16),
-                            SizedBox(width: 8),
-                            Text(
-                              'Android Private DNS Required',
-                              style: TextStyle(
-                                color: Colors.amberAccent,
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Android requires you to set this manually in your system settings.',
-                          style: TextStyle(color: Colors.white70, fontSize: 11, height: 1.4),
-                        ),
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.black26,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  selected == DnsMode.adguard
-                                      ? 'dns.adguard-dns.com'
-                                      : 'family.adguard-dns.com',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontFamily: 'monospace',
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ),
-                              IconButton(
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(),
-                                icon: const Icon(Icons.copy, color: Color(0xFF818CF8), size: 16),
-                                onPressed: () {
-                                  final hostname = selected == DnsMode.adguard
-                                      ? 'dns.adguard-dns.com'
-                                      : 'family.adguard-dns.com';
-                                  Clipboard.setData(ClipboardData(text: hostname));
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(content: Text('Hostname copied!')),
-                                  );
-                                },
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          child: ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF818CF8),
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                            ),
-                            icon: const Icon(Icons.settings, size: 16),
-                            label: const Text('Open Android Network Settings', style: TextStyle(fontSize: 12)),
-                            onPressed: () {
-                              _nativeChannel.invokeMethod('openNetworkSettings');
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add Custom Catalog Feed'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Enter a URL pointing to a Web2Dock JSON catalog file containing categories and apps.',
+              style: TextStyle(fontSize: 13),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text(
-                'Cancel',
-                style: TextStyle(color: Colors.white54),
-              ),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                ref.read(appSettingsProvider.notifier).setDnsMode(selected);
-              },
-              child: const Text(
-                'Save',
-                style: TextStyle(color: Color(0xFF818CF8)),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(
+                labelText: 'Catalog JSON URL',
+                hintText: 'https://example.com/catalog.json',
+                border: OutlineInputBorder(),
               ),
             ),
           ],
         ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add Feed')),
+        ],
       ),
     );
+    final url = ctrl.text.trim();
+    ctrl.dispose();
+
+    if (added == true && (url.startsWith('https://') || url.startsWith('http://'))) {
+      await ref.read(appSettingsProvider.notifier).addCustomCatalogUrl(url);
+      await ref.read(catalogNotifierProvider.notifier).loadCatalog();
+      _snack('Custom catalog feed added and synced.');
+    }
   }
 
-  void _showUserAgentDialog(AppSettings settings) {
-    final customUaCtrl = TextEditingController(text: settings.customUserAgent);
-    UserAgentMode selected = settings.userAgentMode;
+  Future<void> _showUserAgentDialog(AppSettings settings) async {
+    final ctrl = TextEditingController(text: settings.customUserAgent);
+    var selected = settings.userAgentMode;
 
-    showDialog(
+    final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          backgroundColor: const Color(0xFF1E293B),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: const Text(
-            'User-Agent',
-            style: TextStyle(color: Colors.white),
-          ),
+          title: const Text('User-Agent'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              RadioListTile<UserAgentMode>(
-                title: const Text(
-                  'Default (Android)',
-                  style: TextStyle(color: Colors.white),
-                ),
-                value: UserAgentMode.defaultAgent,
+              RadioGroup<UserAgentMode>(
                 groupValue: selected,
-                activeColor: const Color(0xFF818CF8),
-                onChanged: (v) => setDialogState(() => selected = v!),
-              ),
-              RadioListTile<UserAgentMode>(
-                title: const Text(
-                  'Desktop (Chrome)',
-                  style: TextStyle(color: Colors.white),
+                onChanged: (v) {
+                  if (v != null) setDialogState(() => selected = v);
+                },
+                child: const Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    RadioListTile<UserAgentMode>(
+                      title: Text('Clean Mobile Chrome (Recommended)'),
+                      subtitle: Text('Matches device Chromium without WebView markers'),
+                      value: UserAgentMode.defaultAgent,
+                    ),
+                    RadioListTile<UserAgentMode>(
+                      title: Text('Desktop Chrome'),
+                      subtitle: Text('Requests desktop sites with matching Chromium version'),
+                      value: UserAgentMode.desktop,
+                    ),
+                    RadioListTile<UserAgentMode>(
+                      title: Text('Custom'),
+                      value: UserAgentMode.custom,
+                    ),
+                  ],
                 ),
-                value: UserAgentMode.desktop,
-                groupValue: selected,
-                activeColor: const Color(0xFF818CF8),
-                onChanged: (v) => setDialogState(() => selected = v!),
-              ),
-              RadioListTile<UserAgentMode>(
-                title: const Text(
-                  'Custom',
-                  style: TextStyle(color: Colors.white),
-                ),
-                value: UserAgentMode.custom,
-                groupValue: selected,
-                activeColor: const Color(0xFF818CF8),
-                onChanged: (v) => setDialogState(() => selected = v!),
               ),
               if (selected == UserAgentMode.custom)
                 Padding(
-                  padding: const EdgeInsets.only(top: 8, left: 16, right: 16),
+                  padding: const EdgeInsets.only(top: 8),
                   child: TextField(
-                    controller: customUaCtrl,
+                    controller: ctrl,
                     maxLines: 3,
-                    style: const TextStyle(color: Colors.white, fontSize: 12),
-                    decoration: InputDecoration(
-                      hintText: 'Paste a custom User-Agent stringâ€¦',
-                      hintStyle: const TextStyle(
-                        color: Colors.white30,
-                        fontSize: 12,
-                      ),
-                      filled: true,
-                      fillColor: Colors.white.withValues(alpha: 0.06),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide.none,
-                      ),
-                      contentPadding: const EdgeInsets.all(12),
+                    decoration: const InputDecoration(
+                      hintText: 'Paste custom User-Agent string…',
+                      border: OutlineInputBorder(),
                     ),
                   ),
                 ),
             ],
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text(
-                'Cancel',
-                style: TextStyle(color: Colors.white54),
-              ),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                ref
-                    .read(appSettingsProvider.notifier)
-                    .setUserAgentMode(selected);
-                if (selected == UserAgentMode.custom) {
-                  ref
-                      .read(appSettingsProvider.notifier)
-                      .setCustomUserAgent(customUaCtrl.text.trim());
-                }
-              },
-              child: const Text(
-                'Save',
-                style: TextStyle(color: Color(0xFF818CF8)),
-              ),
-            ),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
           ],
         ),
       ),
     );
+
+    final customVal = ctrl.text.trim();
+    ctrl.dispose();
+
+    if (saved == true) {
+      await ref.read(appSettingsProvider.notifier).setUserAgentMode(selected);
+      if (selected == UserAgentMode.custom) {
+        await ref.read(appSettingsProvider.notifier).setCustomUserAgent(customVal);
+      }
+    }
   }
 
-  // â”€â”€â”€ Build â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  void _showPrivateDnsGuide() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Android Private DNS'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _dnsStatus.active
+                  ? 'System Private DNS is ACTIVE${_dnsStatus.server.isNotEmpty ? ' (${_dnsStatus.server})' : ''}.'
+                  : 'System Private DNS is currently off or automatic.',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Android WebView always uses the system DNS resolver. For extra system-wide DNS ad-blocking, set Private DNS hostname in Android Settings:',
+              style: TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            _DnsCopyRow(label: 'AdGuard DNS', host: 'dns.adguard-dns.com', onCopied: _snack),
+            const SizedBox(height: 8),
+            _DnsCopyRow(label: 'AdGuard Family', host: 'family.adguard-dns.com', onCopied: _snack),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          FilledButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              SystemChannel.openNetworkSettings();
+            },
+            child: const Text('Open Network Settings'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmClear(String title, String msg, Future<bool> Function() action) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(msg),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Confirm')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      final success = await action();
+      _snack(success ? '$title completed.' : 'Operation failed.');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(appSettingsProvider);
+    final notifier = ref.read(appSettingsProvider.notifier);
+    final scheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0F172A),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF1E293B),
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.white),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: const Text(
-          'Advanced Settings',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-        ),
-      ),
+      appBar: AppBar(title: const Text('Settings')),
       body: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.only(bottom: 40),
         children: [
-          // ── Gestures ──────────────────────────────────────────────────────────────────
-          _SectionHeader('Gestures'),
-          _SettingsTile(
-            icon: Icons.touch_app_outlined,
-            iconColor: const Color(0xFF818CF8),
-            title: 'Two-Finger Swipe to Reload',
-            subtitle: 'Swipe down with two fingers to reload the current page',
-            trailing: Switch(
-              value: settings.twoFingerReloadEnabled,
-              onChanged: (v) => ref
-                  .read(appSettingsProvider.notifier)
-                  .setTwoFingerReloadEnabled(v),
-              activeThumbColor: const Color(0xFF818CF8),
+          // ── Appearance ────────────────────────────────────────────────────
+          const _Section('Appearance'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: SegmentedButton<ThemeMode>(
+              segments: const [
+                ButtonSegment(value: ThemeMode.system, icon: Icon(Icons.brightness_auto_rounded), label: Text('System')),
+                ButtonSegment(value: ThemeMode.light, icon: Icon(Icons.light_mode_rounded), label: Text('Light')),
+                ButtonSegment(value: ThemeMode.dark, icon: Icon(Icons.dark_mode_rounded), label: Text('Dark')),
+              ],
+              selected: {settings.themeMode},
+              onSelectionChanged: (s) {
+                if (s.isNotEmpty) notifier.setThemeMode(s.first);
+              },
             ),
           ),
-
-          // ── General Web Options ──────────────────────────────────────────────
-          _SectionHeader('General Web Options'),
-          _SettingsTile(
-            icon: Icons.zoom_in_rounded,
-            iconColor: Colors.blueAccent,
-            title: 'Pinch-to-Zoom',
-            subtitle: 'Allow pinching to zoom web pages',
-            trailing: Switch(
-              value: settings.pinchToZoomEnabled,
-              onChanged: (v) => ref
-                  .read(appSettingsProvider.notifier)
-                  .setPinchToZoomEnabled(v),
-              activeThumbColor: const Color(0xFF818CF8),
-            ),
+          SwitchListTile(
+            secondary: const Icon(Icons.dark_mode_outlined),
+            title: const Text('Force Dark Mode for Websites'),
+            subtitle: const Text('Algorithmic darkening for light web pages'),
+            value: settings.forceDarkModeForWebsites,
+            onChanged: notifier.setForceDarkMode,
           ),
-          _SettingsTile(
-            icon: Icons.image_outlined,
-            iconColor: Colors.greenAccent,
-            title: 'Load Images',
-            subtitle: 'Load images on web pages',
-            trailing: Switch(
-              value: settings.loadImagesEnabled,
-              onChanged: (v) => ref
-                  .read(appSettingsProvider.notifier)
-                  .setLoadImagesEnabled(v),
-              activeThumbColor: const Color(0xFF818CF8),
-            ),
-          ),
-          _SettingsTile(
-            icon: Icons.open_in_browser_rounded,
-            iconColor: Colors.tealAccent,
-            title: 'Open Links Externally',
-            subtitle: 'Launch links in default external browser',
-            trailing: Switch(
-              value: settings.openLinksExternally,
-              onChanged: (v) => ref
-                  .read(appSettingsProvider.notifier)
-                  .setOpenLinksExternally(v),
-              activeThumbColor: const Color(0xFF818CF8),
-            ),
-          ),
-          _SettingsTile(
-            icon: Icons.refresh_rounded,
-            iconColor: Colors.purpleAccent,
-            title: 'Auto Refresh Default',
-            subtitle: 'Enable periodic auto refresh by default',
-            trailing: Switch(
-              value: settings.autoRefreshEnabled,
-              onChanged: (v) => ref
-                  .read(appSettingsProvider.notifier)
-                  .setAutoRefreshEnabled(v),
-              activeThumbColor: const Color(0xFF818CF8),
-            ),
-          ),
-          _SettingsTile(
-            icon: Icons.timer_outlined,
-            iconColor: Colors.purpleAccent,
-            title: 'Auto Refresh Interval',
-            subtitle: 'Default: ${settings.autoRefreshInterval} seconds',
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                IconButton(
-                  icon: const Icon(
-                    Icons.remove,
-                    color: Colors.white60,
-                    size: 16,
-                  ),
-                  onPressed: settings.autoRefreshInterval > 5
-                      ? () => ref
-                            .read(appSettingsProvider.notifier)
-                            .setAutoRefreshInterval(
-                              settings.autoRefreshInterval - 5,
-                            )
-                      : null,
-                ),
-                Text(
-                  '${settings.autoRefreshInterval}s',
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.add, color: Colors.white60, size: 16),
-                  onPressed: () => ref
-                      .read(appSettingsProvider.notifier)
-                      .setAutoRefreshInterval(settings.autoRefreshInterval + 5),
+                const Text('Default Site Layout'),
+                SegmentedButton<AppDefaultMode>(
+                  segments: const [
+                    ButtonSegment(value: AppDefaultMode.mobile, label: Text('Mobile')),
+                    ButtonSegment(value: AppDefaultMode.desktop, label: Text('Desktop')),
+                  ],
+                  selected: {settings.defaultMode},
+                  onSelectionChanged: (s) {
+                    if (s.isNotEmpty) notifier.setDefaultMode(s.first);
+                  },
                 ),
               ],
             ),
           ),
-
-          // â”€â”€ Privacy & Security â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-          _SectionHeader('Privacy & Security'),
-          _SettingsTile(
-            icon: Icons.code_rounded,
-            iconColor: Colors.amberAccent,
-            title: 'JavaScript',
-            subtitle: 'Enable JavaScript on all websites',
-            trailing: Switch(
-              value: settings.javascriptEnabled,
-              onChanged: (v) => _showJsWarning(v, settings),
-              activeThumbColor: const Color(0xFF818CF8),
-            ),
-          ),
-          _SettingsTile(
-            icon: Icons.cookie_outlined,
-            iconColor: Colors.orangeAccent,
-            title: 'Cookies',
-            subtitle: 'Allow websites to set cookies',
-            trailing: Switch(
-              value: settings.cookiesEnabled,
-              onChanged: (v) =>
-                  ref.read(appSettingsProvider.notifier).setCookiesEnabled(v),
-              activeThumbColor: const Color(0xFF818CF8),
-            ),
-          ),
-          _SettingsTile(
-            icon: Icons.share_rounded,
-            iconColor: Colors.deepOrangeAccent,
-            title: 'Third-Party Cookies',
-            subtitle: 'Allow cookies from external domains',
-            trailing: Switch(
-              value: settings.thirdPartyCookiesEnabled,
-              onChanged: settings.cookiesEnabled
-                  ? (v) => ref
-                        .read(appSettingsProvider.notifier)
-                        .setThirdPartyCookiesEnabled(v)
-                  : null,
-              activeThumbColor: const Color(0xFF818CF8),
-            ),
-          ),
-          _SettingsTile(
-            icon: Icons.open_in_new_off_rounded,
-            iconColor: Colors.blueAccent,
-            title: 'Block Pop-ups',
-            subtitle: 'Prevent websites from opening pop-up windows',
-            trailing: Switch(
-              value: settings.popupBlockingEnabled,
-              onChanged: (v) => ref
-                  .read(appSettingsProvider.notifier)
-                  .setPopupBlockingEnabled(v),
-              activeThumbColor: const Color(0xFF818CF8),
-            ),
-          ),
-          _SettingsTile(
-            icon: Icons.track_changes_rounded,
-            iconColor: Colors.tealAccent,
-            title: 'Tracker Blocking',
-            subtitle: 'Block cross-site tracking requests',
-            trailing: Switch(
-              value: settings.trackerBlockingEnabled,
-              onChanged: (v) => ref
-                  .read(appSettingsProvider.notifier)
-                  .setTrackerBlockingEnabled(v),
-              activeThumbColor: const Color(0xFF818CF8),
-            ),
-          ),
-
-          // â”€â”€ Ad Blocking â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-          _SectionHeader('Ad Blocking'),
-          _SettingsTile(
-            icon: Icons.security_rounded,
-            iconColor: Colors.greenAccent,
-            title: 'WebFuseX Shield',
-            subtitle:
-                'Block ads and trackers using uBlock-compatible filter lists',
-            trailing: Switch(
-              value: settings.adBlockerEnabled,
-              onChanged: (v) =>
-                  ref.read(appSettingsProvider.notifier).setAdBlockerEnabled(v),
-              activeThumbColor: Colors.greenAccent,
-            ),
-          ),
-          _SettingsTile(
-            icon: Icons.update_rounded,
-            iconColor: Colors.greenAccent,
-            title: 'Update Filter Lists',
-            subtitle: settings.filterListsLastUpdated != null
-                ? 'Last updated: ${_formatDate(settings.filterListsLastUpdated!)}'
-                : 'Never updated — tap to download now',
-            trailing: _isUpdatingLists
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.greenAccent,
-                    ),
-                  )
-                : const Icon(Icons.chevron_right, color: Colors.white38),
-            onTap: _updateFilterLists,
-          ),
-          _SettingsTile(
-            icon: Icons.list_alt_rounded,
-            iconColor: Colors.greenAccent,
-            title: 'Manage Filter Lists',
-            subtitle: 'Enable or disable individual filter lists',
-            trailing: const Icon(Icons.chevron_right, color: Colors.white38),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const FilterListsScreen()),
-            ),
-          ),
-
-          // â”€â”€ Appearance â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-          _SectionHeader('Appearance'),
-          _SettingsTile(
-            icon: Icons.dark_mode_outlined,
-            iconColor: const Color(0xFF818CF8),
-            title: 'Force Dark Mode for Websites',
-            subtitle: 'Apply dark mode to all web content (experimental)',
-            trailing: Switch(
-              value: settings.forceDarkModeForWebsites,
-              onChanged: (v) =>
-                  ref.read(appSettingsProvider.notifier).setForceDarkMode(v),
-              activeThumbColor: const Color(0xFF818CF8),
-            ),
-          ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: Colors.blueAccent.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(
-                        Icons.devices_rounded,
-                        color: Colors.blueAccent,
-                        size: 20,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Default Mode',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          Text(
-                            'Choose site layout for all apps',
-                            style: TextStyle(
-                              color: Colors.white38,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    const Text('Default Text Zoom'),
+                    Text('${settings.defaultTextZoom}%', style: const TextStyle(fontWeight: FontWeight.w600)),
                   ],
                 ),
-                const SizedBox(height: 12),
-                Center(
-                  child: SegmentedButton<AppDefaultMode>(
-                    style: ButtonStyle(
-                      backgroundColor: WidgetStateProperty.resolveWith<Color>(
-                        (s) => s.contains(WidgetState.selected)
-                            ? const Color(0xFF818CF8)
-                            : Colors.white.withValues(alpha: 0.06),
-                      ),
-                      foregroundColor: WidgetStateProperty.resolveWith<Color>(
-                        (s) => s.contains(WidgetState.selected)
-                            ? Colors.white
-                            : Colors.white54,
-                      ),
-                      side: WidgetStateProperty.all(
-                        const BorderSide(color: Colors.white12),
-                      ),
-                    ),
-                    segments: const [
-                      ButtonSegment(
-                        value: AppDefaultMode.mobile,
-                        icon: Icon(Icons.smartphone_rounded, size: 16),
-                        label: Text('Mobile'),
-                      ),
-                      ButtonSegment(
-                        value: AppDefaultMode.desktop,
-                        icon: Icon(Icons.desktop_windows_rounded, size: 16),
-                        label: Text('Desktop'),
-                      ),
-                    ],
-                    selected: {settings.defaultMode},
-                    onSelectionChanged: (Set<AppDefaultMode> sel) {
-                      if (sel.isNotEmpty)
-                        ref
-                            .read(appSettingsProvider.notifier)
-                            .setDefaultMode(sel.first);
-                    },
-                  ),
+                Slider(
+                  value: settings.defaultTextZoom.toDouble(),
+                  min: 70,
+                  max: 160,
+                  divisions: 9,
+                  onChanged: (v) => notifier.setDefaultTextZoom(v.round()),
                 ),
-                const SizedBox(height: 4),
               ],
             ),
           ),
 
-          // â”€â”€ Performance â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-          _SectionHeader('Performance'),
-          _SettingsTile(
-            icon: Icons.memory_rounded,
-            iconColor: Colors.cyanAccent,
-            title: 'Hardware Acceleration',
-            subtitle: 'GPU rendering for smoother performance (recommended)',
-            trailing: Switch(
-              value: settings.hardwareAccelerationEnabled,
-              onChanged: _showHwAccelWarning,
-              activeThumbColor: const Color(0xFF818CF8),
+          // ── Web2Dock Shield ───────────────────────────────────────────────
+          const _Section('Web2Dock Shield (Ad & Tracker Blocker)'),
+          SwitchListTile(
+            secondary: Icon(Icons.shield_rounded, color: Colors.greenAccent.shade400),
+            title: const Text('Enable Shield Globally'),
+            subtitle: Text(
+              '${_shieldStats.networkRules} network & ${_shieldStats.cosmeticRules} cosmetic rules active',
             ),
+            value: settings.adBlockerEnabled,
+            onChanged: (v) async {
+              await notifier.setAdBlockerEnabled(v);
+              await _loadDiagnostics();
+            },
           ),
-          _SettingsTile(
-            icon: Icons.headphones_rounded,
-            iconColor: Colors.purpleAccent,
-            title: 'Background Playback',
-            subtitle: 'Continue audio/video when switching apps',
-            trailing: Switch(
-              value: settings.backgroundPlaybackEnabled,
-              onChanged: (v) => ref
-                  .read(appSettingsProvider.notifier)
-                  .setBackgroundPlayback(v),
-              activeThumbColor: const Color(0xFF818CF8),
+          SwitchListTile(
+            secondary: const Icon(Icons.track_changes_rounded),
+            title: const Text('Tracker & Privacy Lists'),
+            subtitle: const Text('Include EasyPrivacy, uBlock Privacy, and Peter Lowe lists'),
+            value: settings.trackerBlockingEnabled,
+            onChanged: settings.adBlockerEnabled
+                ? (v) async {
+                    await notifier.setTrackerBlockingEnabled(v);
+                    await _loadDiagnostics();
+                  }
+                : null,
+          ),
+          ListTile(
+            leading: const Icon(Icons.list_alt_rounded),
+            title: const Text('Manage Filter Lists'),
+            subtitle: const Text('Toggle built-in lists or add custom filter URLs'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () async {
+              await Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const FilterListsScreen()),
+              );
+              await _loadDiagnostics();
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.update_rounded),
+            title: const Text('Update Filter Lists Now'),
+            subtitle: Text(
+              settings.filterListsLastUpdated != null
+                  ? 'Last updated: ${_formatRelative(settings.filterListsLastUpdated!)}'
+                  : 'Never updated',
+            ),
+            trailing: _isUpdatingLists
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.chevron_right_rounded),
+            onTap: _updateFilterLists,
+          ),
+
+          // ── Privacy & Security ────────────────────────────────────────────
+          const _Section('Privacy & Security'),
+          SwitchListTile(
+            secondary: const Icon(Icons.https_rounded),
+            title: const Text('HTTPS-Only Mode'),
+            subtitle: const Text('Automatically upgrade public HTTP links to HTTPS'),
+            value: settings.httpsOnlyEnabled,
+            onChanged: notifier.setHttpsOnlyEnabled,
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.open_in_new_off_rounded),
+            title: const Text('Block Pop-ups'),
+            subtitle: const Text('Block unrequested pop-unders & automatic new windows'),
+            value: settings.popupBlockingEnabled,
+            onChanged: notifier.setPopupBlockingEnabled,
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.code_rounded),
+            title: const Text('JavaScript'),
+            subtitle: const Text('Required by most modern web apps'),
+            value: settings.javascriptEnabled,
+            onChanged: notifier.setJavascriptEnabled,
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.cookie_outlined),
+            title: const Text('Cookies'),
+            subtitle: Text(
+              _multiProfileSupported
+                  ? 'Isolated per app via WebKit Multi-Profile'
+                  : 'Allow websites to store cookies',
+            ),
+            value: settings.cookiesEnabled,
+            onChanged: notifier.setCookiesEnabled,
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.hub_outlined),
+            title: const Text('Third-Party Cookies'),
+            subtitle: const Text('Needed for some embedded logins and media'),
+            value: settings.thirdPartyCookiesEnabled,
+            onChanged: settings.cookiesEnabled ? notifier.setThirdPartyCookiesEnabled : null,
+          ),
+          ListTile(
+            leading: const Icon(Icons.manage_accounts_rounded),
+            title: const Text('Website Permissions'),
+            subtitle: const Text('Camera, microphone, location & protected media'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const WebsitePermissionsScreen()),
             ),
           ),
 
-          // â”€â”€ Network â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-          _SectionHeader('Network'),
-          _SettingsTile(
-            icon: Icons.dns_rounded,
-            iconColor: Colors.lightBlueAccent,
-            title: 'DNS Selection',
-            subtitle: settings.dnsMode == DnsMode.adguard
-                ? 'AdGuard DNS'
-                : settings.dnsMode == DnsMode.adguardFamily
-                    ? 'AdGuard Family'
-                    : 'System Default',
-            trailing: const Icon(Icons.chevron_right, color: Colors.white38),
-            onTap: () => _showDnsDialog(settings),
+          // ── Browsing, Gestures & Performance ──────────────────────────────
+          const _Section('Browsing & Performance'),
+          SwitchListTile(
+            secondary: const Icon(Icons.headphones_rounded),
+            title: const Text('Background Playback'),
+            subtitle: const Text('Keep audio & PiP playing when switching apps'),
+            value: settings.backgroundPlaybackEnabled,
+            onChanged: notifier.setBackgroundPlayback,
           ),
-          _SettingsTile(
-            icon: Icons.person_outline_rounded,
-            iconColor: Colors.amberAccent,
-            title: 'User-Agent',
-            subtitle: _userAgentLabel(settings),
-            trailing: const Icon(Icons.chevron_right, color: Colors.white38),
+          SwitchListTile(
+            secondary: const Icon(Icons.history_rounded),
+            title: const Text('Restore Previous Session'),
+            subtitle: const Text('Reopen your last used WebApp on launch'),
+            value: settings.restorePreviousSession,
+            onChanged: notifier.setRestorePreviousSession,
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.touch_app_outlined),
+            title: const Text('Two-Finger Swipe to Reload'),
+            value: settings.twoFingerReloadEnabled,
+            onChanged: notifier.setTwoFingerReloadEnabled,
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.zoom_in_rounded),
+            title: const Text('Pinch-to-Zoom'),
+            value: settings.pinchToZoomEnabled,
+            onChanged: notifier.setPinchToZoomEnabled,
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.image_outlined),
+            title: const Text('Load Images'),
+            value: settings.loadImagesEnabled,
+            onChanged: notifier.setLoadImagesEnabled,
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.open_in_browser_rounded),
+            title: const Text('Open External Links in Browser'),
+            subtitle: const Text('Open cross-domain links in Chrome Custom Tabs'),
+            value: settings.openLinksExternally,
+            onChanged: notifier.setOpenLinksExternally,
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.memory_rounded),
+            title: const Text('Hardware Acceleration'),
+            subtitle: const Text('GPU compositing for smooth scrolling and video'),
+            value: settings.hardwareAccelerationEnabled,
+            onChanged: notifier.setHardwareAcceleration,
+          ),
+          ListTile(
+            leading: const Icon(Icons.person_outline_rounded),
+            title: const Text('User-Agent'),
+            subtitle: Text(_uaLabel(settings)),
+            trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => _showUserAgentDialog(settings),
           ),
-
-          // â”€â”€ Session â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-          _SectionHeader('Session'),
-          _SettingsTile(
-            icon: Icons.history_rounded,
-            iconColor: Colors.white54,
-            title: 'Restore Previous Session',
-            subtitle: 'Reopen last website on app launch',
-            trailing: Switch(
-              value: settings.restorePreviousSession,
-              onChanged: (v) => ref
-                  .read(appSettingsProvider.notifier)
-                  .setRestorePreviousSession(v),
-              activeThumbColor: const Color(0xFF818CF8),
+          ListTile(
+            leading: const Icon(Icons.dns_rounded),
+            title: const Text('System Private DNS Status'),
+            subtitle: Text(
+              _dnsStatus.active
+                  ? 'Active${_dnsStatus.server.isNotEmpty ? ': ${_dnsStatus.server}' : ''}'
+                  : 'Tap for AdGuard DNS setup guide',
             ),
-          ),
-          // â”€â”€ Storage â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-          _SectionHeader('Storage'),
-          _SettingsTile(
-            icon: Icons.delete_sweep_outlined,
-            iconColor: Colors.redAccent,
-            title: 'Clear Cache',
-            subtitle: 'Free up space by deleting cached web data',
-            onTap: () => _confirmAction(
-              title: 'Clear Cache?',
-              message:
-                  'This will clear cached images and files from all websites.',
-              onConfirm: _clearCache,
-            ),
-          ),
-          _SettingsTile(
-            icon: Icons.cookie_outlined,
-            iconColor: Colors.redAccent,
-            title: 'Clear Cookies',
-            subtitle:
-                'Remove all cookies â€” you will be logged out everywhere',
-            onTap: () => _confirmAction(
-              title: 'Clear All Cookies?',
-              message:
-                  'You will be signed out of all websites. This cannot be undone.',
-              onConfirm: _clearCookies,
-            ),
-          ),
-          _SettingsTile(
-            icon: Icons.cleaning_services_outlined,
-            iconColor: Colors.redAccent,
-            title: 'Clear Browsing Data',
-            subtitle: 'Clear cache, cookies, and browsing history',
-            onTap: () => _confirmAction(
-              title: 'Clear All Browsing Data?',
-              message:
-                  'Cache, cookies, and history will be deleted. You will be signed out of all websites.',
-              onConfirm: _clearAllData,
-            ),
-          ),
-          _SettingsTile(
-            icon: Icons.storage_rounded,
-            iconColor: Colors.redAccent,
-            title: 'Clear Website Storage',
-            subtitle: 'Remove local storage, IndexedDB, and service workers',
-            onTap: () => _confirmAction(
-              title: 'Clear Website Storage?',
-              message:
-                  'Local data stored by websites will be permanently deleted.',
-              onConfirm: _clearWebStorage,
-            ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: _showPrivateDnsGuide,
           ),
 
-          // â”€â”€ Permissions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-          _SectionHeader('Permissions'),
-          _SettingsTile(
-            icon: Icons.manage_accounts_rounded,
-            iconColor: const Color(0xFF818CF8),
-            title: 'Website Permissions Manager',
-            subtitle:
-                'Manage camera, microphone, location, and notification access',
-            trailing: const Icon(Icons.chevron_right, color: Colors.white38),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => const WebsitePermissionsScreen(),
-              ),
-            ),
+          // ── Toolbar Notch ─────────────────────────────────────────────────
+          const _Section('Session Toolbar Trigger'),
+          SwitchListTile(
+            secondary: const Icon(Icons.visibility_off_outlined),
+            title: const Text('Hide Top Notch Trigger'),
+            value: settings.hideNotch,
+            onChanged: (v) => notifier.updateSettings(settings.copyWith(hideNotch: v)),
           ),
-
-          // ── Notch ────────────────────────────────────────────────────────
-          _SectionHeader('WebFuseX Navigation Notch'),
-          Consumer(
-            builder: (context, ref, child) {
-              final settings = ref.watch(appSettingsProvider);
-              return Column(
+          if (!settings.hideNotch) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  _ToggleTile(
-                    icon: Icons.visibility_off_outlined,
-                    iconColor: Colors.tealAccent,
-                    title: 'Hide Drop-down',
-                    subtitle: 'Hide the top notch trigger completely',
-                    value: settings.hideNotch,
-                    onChanged: (v) => ref
-                        .read(appSettingsProvider.notifier)
-                        .updateSettings(settings.copyWith(hideNotch: v)),
-                    activeColor: Colors.tealAccent,
+                  const Text('Notch Style'),
+                  DropdownButton<String>(
+                    value: settings.notchAppearance,
+                    underline: const SizedBox(),
+                    items: const [
+                      DropdownMenuItem(value: 'pill', child: Text('Pill')),
+                      DropdownMenuItem(value: 'bar', child: Text('Flat Bar')),
+                      DropdownMenuItem(value: 'dot', child: Text('Dot')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) notifier.updateSettings(settings.copyWith(notchAppearance: v));
+                    },
                   ),
-                  if (!settings.hideNotch) ...[
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 8,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Notch Transparency',
-                            style: TextStyle(color: Colors.white, fontSize: 14),
-                          ),
-                          Slider(
-                            value: settings.notchTransparency,
-                            min: 0.1,
-                            max: 1.0,
-                            activeColor: Colors.tealAccent,
-                            inactiveColor: Colors.tealAccent.withValues(
-                              alpha: 0.2,
-                            ),
-                            onChanged: (v) => ref
-                                .read(appSettingsProvider.notifier)
-                                .updateSettings(
-                                  settings.copyWith(notchTransparency: v),
-                                ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 8,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Notch Appearance',
-                            style: TextStyle(color: Colors.white, fontSize: 14),
-                          ),
-                          DropdownButton<String>(
-                            value: settings.notchAppearance,
-                            dropdownColor: const Color(0xFF1E293B),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                            ),
-                            underline: const SizedBox(),
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'pill',
-                                child: Text('Pill'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'bar',
-                                child: Text('Flat Bar'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'dot',
-                                child: Text('Dot'),
-                              ),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) {
-                                ref
-                                    .read(appSettingsProvider.notifier)
-                                    .updateSettings(
-                                      settings.copyWith(notchAppearance: v),
-                                    );
-                              }
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
                 ],
-              );
-            },
-          ),
-
-          // ── Developer ────────────────────────────────────────────────────
-          _SectionHeader('Developer'),
-          _SettingsTile(
-            icon: Icons.person_rounded,
-            iconColor: Colors.blueAccent,
-            title: 'Developer',
-            subtitle: 'Jinsu J',
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                _socialButton(
-                  FontAwesomeIcons.linkedin,
-                  'LinkedIn',
-                  'https://linkedin.com',
-                ),
-                _socialButton(
-                  FontAwesomeIcons.instagram,
-                  'Instagram',
-                  'https://instagram.com',
-                ),
-                _socialButton(
-                  FontAwesomeIcons.github,
-                  'GitHub',
-                  'https://github.com',
-                ),
-                _socialButton(
-                  FontAwesomeIcons.youtube,
-                  'YouTube',
-                  'https://youtube.com',
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: ElevatedButton.icon(
-              onPressed: () {
-                _nativeChannel.invokeMethod('openUrl', {
-                  'url': 'https://buymeacoffee.com/jinsuj',
-                });
-              },
-              icon: const Icon(Icons.coffee, color: Colors.black87),
-              label: const Text(
-                'Buy Me a Coffee',
-                style: TextStyle(
-                  color: Colors.black87,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFFFDD00),
-                minimumSize: const Size.fromHeight(48),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Slider(
+                value: settings.notchTransparency,
+                min: 0.15,
+                max: 1.0,
+                onChanged: (v) => notifier.updateSettings(settings.copyWith(notchTransparency: v)),
+              ),
+            ),
+          ],
+
+          // ── Catalog Feeds & Backup ────────────────────────────────────────
+          const _Section('Catalog Feeds & Backup'),
+          ListTile(
+            leading: const Icon(Icons.rss_feed_rounded),
+            title: const Text('Add Custom Catalog JSON Feed'),
+            subtitle: Text('${settings.customCatalogUrls.length} custom feed(s) subscribed'),
+            trailing: const Icon(Icons.add_rounded),
+            onTap: _showCustomCatalogFeedsDialog,
+          ),
+          for (final feedUrl in settings.customCatalogUrls)
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.link_rounded),
+              title: Text(feedUrl, maxLines: 1, overflow: TextOverflow.ellipsis),
+              trailing: IconButton(
+                icon: Icon(Icons.delete_outline_rounded, color: scheme.error),
+                onPressed: () async {
+                  await notifier.removeCustomCatalogUrl(feedUrl);
+                  await ref.read(catalogNotifierProvider.notifier).loadCatalog();
+                },
+              ),
+            ),
+          ListTile(
+            leading: const Icon(Icons.upload_file_rounded),
+            title: const Text('Export Backup (JSON)'),
+            subtitle: const Text('Export all installed WebApps, folders, categories & settings'),
+            onTap: _exportBackup,
+          ),
+          ListTile(
+            leading: const Icon(Icons.download_rounded),
+            title: const Text('Restore Backup (JSON)'),
+            subtitle: const Text('Restore WebApps and settings from exported JSON'),
+            onTap: _showImportBackupDialog,
           ),
 
-          const SizedBox(height: 40),
-        ],
-      ),
-    );
-  }
-
-  void _confirmAction({
-    required String title,
-    required String message,
-    required VoidCallback onConfirm,
-  }) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E293B),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(title, style: const TextStyle(color: Colors.white)),
-        content: Text(message, style: const TextStyle(color: Colors.white70)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text(
-              'Cancel',
-              style: TextStyle(color: Colors.white54),
+          // ── Storage ───────────────────────────────────────────────────────
+          const _Section('Storage & Data'),
+          ListTile(
+            leading: Icon(Icons.delete_sweep_outlined, color: scheme.error),
+            title: const Text('Clear Web Cache'),
+            onTap: () => _confirmClear(
+              'Clear Cache',
+              'Delete cached web files across all apps?',
+              StorageChannel.clearCache,
             ),
           ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              onConfirm();
-            },
-            child: const Text(
-              'Confirm',
-              style: TextStyle(color: Colors.redAccent),
+          ListTile(
+            leading: Icon(Icons.cookie_outlined, color: scheme.error),
+            title: const Text('Clear All Cookies'),
+            subtitle: const Text('Signs you out of all isolated WebApp sessions'),
+            onTap: () => _confirmClear(
+              'Clear Cookies',
+              'Remove cookies across all WebApps?',
+              StorageChannel.clearCookies,
             ),
+          ),
+          ListTile(
+            leading: Icon(Icons.cleaning_services_outlined, color: scheme.error),
+            title: const Text('Clear All Browsing Data'),
+            subtitle: const Text('Clears cache, cookies, and web storage across all profiles'),
+            onTap: () => _confirmClear(
+              'Clear All Browsing Data',
+              'This wipes cache, cookies, and site storage for every WebApp.',
+              StorageChannel.clearAllData,
+            ),
+          ),
+
+          // ── About / Open Source ───────────────────────────────────────────
+          const _Section('About Web2Dock'),
+          ListTile(
+            leading: const Icon(Icons.code_rounded),
+            title: const Text('Web2Dock v2.0.0'),
+            subtitle: const Text('Open Source under GNU GPL-3.0 • By Jinsu J'),
+            trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+            onTap: () => SystemChannel.openUrl('https://github.com/jinsu-2005/WebFuseX'),
           ),
         ],
       ),
     );
   }
 
-  String _formatDate(DateTime dt) {
-    final now = DateTime.now();
-    final diff = now.difference(dt);
+  String _formatRelative(DateTime dt) {
+    final diff = DateTime.now().difference(dt);
     if (diff.inMinutes < 1) return 'just now';
     if (diff.inHours < 1) return '${diff.inMinutes}m ago';
     if (diff.inDays < 1) return '${diff.inHours}h ago';
     return '${diff.inDays}d ago';
   }
 
-  String _userAgentLabel(AppSettings s) {
+  String _uaLabel(AppSettings s) {
     switch (s.userAgentMode) {
       case UserAgentMode.defaultAgent:
-        return 'Default (Android WebView)';
+        return 'Clean Mobile Chrome';
       case UserAgentMode.desktop:
-        return 'Desktop (Chrome on Linux)';
+        return 'Desktop Chrome';
       case UserAgentMode.custom:
-        return s.customUserAgent.isNotEmpty
-            ? s.customUserAgent.substring(
-                0,
-                s.customUserAgent.length.clamp(0, 40),
-              )
-            : 'Custom (not set)';
+        return s.customUserAgent.isNotEmpty ? s.customUserAgent : 'Custom (not set)';
     }
   }
-
-  Widget _socialButton(dynamic icon, String label, String url) {
-    return InkWell(
-      onTap: () {
-        _nativeChannel.invokeMethod('openUrl', {'url': url});
-      },
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.all(8.0),
-        child: Column(
-          children: [
-            FaIcon(icon, color: const Color(0xFF818CF8), size: 22),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: const TextStyle(color: Colors.white54, fontSize: 10),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
-// ─── Filter Lists Management Screen ──────────────────────────────────
-
-class FilterListsScreen extends ConsumerStatefulWidget {
-  const FilterListsScreen({super.key});
-
-  @override
-  ConsumerState<FilterListsScreen> createState() => _FilterListsScreenState();
-}
-
-class _FilterListsScreenState extends ConsumerState<FilterListsScreen> {
-  late List<FilterList> _lists;
-  bool _isLoading = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final settings = ref.read(appSettingsProvider);
-    // Resolve enabled state: persisted settings take priority over hardcoded defaults.
-    // This fixes the bug where ublock_privacy (default: false) reverts after toggling on.
-    _lists = FilterListUrls.defaults.map((list) {
-      if (settings.enabledFilterLists.contains(list.id)) {
-        return list.copyWith(enabled: true);
-      } else if (settings.disabledFilterLists.contains(list.id)) {
-        return list.copyWith(enabled: false);
-      }
-      // Fall through to hardcoded default
-      return list;
-    }).toList();
-  }
-
-  Future<void> _updateSelected() async {
-    setState(() => _isLoading = true);
-    try {
-      final paths = await FilterListManager.updateEnabledLists(_lists);
-      await ShieldChannel.loadFilterLists(paths);
-      await ref.read(appSettingsProvider.notifier).markFilterListsUpdated();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('${paths.length} filter list(s) updated.'),
-            backgroundColor: const Color(0xFF1E293B),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF0F172A),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF1E293B),
-        elevation: 0,
-        title: const Text(
-          'Filter Lists',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-        ),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.white),
-          onPressed: () => Navigator.pop(context),
-        ),
-        actions: [
-          TextButton.icon(
-            onPressed: _isLoading ? null : _updateSelected,
-            icon: _isLoading
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.greenAccent,
-                    ),
-                  )
-                : const Icon(Icons.update, size: 18, color: Colors.greenAccent),
-            label: const Text(
-              'Update',
-              style: TextStyle(color: Colors.greenAccent, fontSize: 13),
-            ),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-            child: Text(
-              'Filter lists are downloaded at runtime — they are not bundled in the app. '
-              'Licenses apply to the content of the lists.',
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.4),
-                fontSize: 12,
-              ),
-            ),
-          ),
-          Expanded(
-            child: ListView(
-              children: [
-                // Default lists section
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-                  child: Text(
-                    'BUILT-IN LISTS',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.35),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.8,
-                    ),
-                  ),
-                ),
-                ...List.generate(_lists.length, (i) {
-                  final list = _lists[i];
-                  return Column(
-                    children: [
-                      _FilterListTile(
-                        list: list,
-                        onToggle: (v) => _onToggle(i, v),
-                      ),
-                      if (i < _lists.length - 1)
-                        Divider(
-                          height: 1,
-                          color: Colors.white.withValues(alpha: 0.06),
-                        ),
-                    ],
-                  );
-                }),
-
-                // Custom lists section
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
-                  child: Row(
-                    children: [
-                      Text(
-                        'CUSTOM LISTS',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.35),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.8,
-                        ),
-                      ),
-                      const Spacer(),
-                      GestureDetector(
-                        onTap: _showAddCustomListDialog,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(
-                              0xFF818CF8,
-                            ).withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: const Color(
-                                0xFF818CF8,
-                              ).withValues(alpha: 0.4),
-                            ),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.add,
-                                size: 14,
-                                color: Color(0xFF818CF8),
-                              ),
-                              SizedBox(width: 4),
-                              Text(
-                                'Add List',
-                                style: TextStyle(
-                                  color: Color(0xFF818CF8),
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                Consumer(
-                  builder: (context, ref, _) {
-                    final settings = ref.watch(appSettingsProvider);
-                    final customLists = settings.customFilterLists;
-                    if (customLists.isEmpty) {
-                      return Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-                        child: Text(
-                          'No custom lists. Tap "Add List" to add a custom filter list URL (EasyList, AdGuard, etc.)',
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.3),
-                            fontSize: 12,
-                          ),
-                        ),
-                      );
-                    }
-                    return Column(
-                      children: List.generate(customLists.length, (i) {
-                        final cl = customLists[i];
-                        final asList = FilterList(
-                          id: 'custom_$i',
-                          name: cl['name'] ?? 'Custom List ${i + 1}',
-                          url: cl['url'] ?? '',
-                          description: cl['url'] ?? '',
-                          license: 'Custom',
-                          enabled: cl['enabled'] == true,
-                        );
-                        return Column(
-                          children: [
-                            _FilterListTile(
-                              list: asList,
-                              onToggle: (v) => _onToggleCustom(i, v),
-                              onDelete: () => _deleteCustomList(i),
-                            ),
-                            if (i < customLists.length - 1)
-                              Divider(
-                                height: 1,
-                                color: Colors.white.withValues(alpha: 0.06),
-                              ),
-                          ],
-                        );
-                      }),
-                    );
-                  },
-                ),
-                const SizedBox(height: 24),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _onToggle(int i, bool v) {
-    setState(() {
-      _lists[i] = _lists[i].copyWith(enabled: v);
-    });
-    final disabled = _lists.where((l) => !l.enabled).map((l) => l.id).toList();
-    final enabled = _lists.where((l) => l.enabled).map((l) => l.id).toList();
-    ref
-        .read(appSettingsProvider.notifier)
-        .updateSettings(
-          ref
-              .read(appSettingsProvider)
-              .copyWith(
-                disabledFilterLists: disabled,
-                enabledFilterLists: enabled,
-              ),
-        );
-  }
-
-  void _onToggleCustom(int i, bool v) {
-    final settings = ref.read(appSettingsProvider);
-    final customLists = List<Map<String, dynamic>>.from(
-      settings.customFilterLists,
-    );
-    customLists[i] = {...customLists[i], 'enabled': v};
-    ref
-        .read(appSettingsProvider.notifier)
-        .updateSettings(settings.copyWith(customFilterLists: customLists));
-  }
-
-  void _deleteCustomList(int i) {
-    final settings = ref.read(appSettingsProvider);
-    final customLists = List<Map<String, dynamic>>.from(
-      settings.customFilterLists,
-    );
-    customLists.removeAt(i);
-    ref
-        .read(appSettingsProvider.notifier)
-        .updateSettings(settings.copyWith(customFilterLists: customLists));
-  }
-
-  void _showAddCustomListDialog() {
-    final urlController = TextEditingController();
-    final nameController = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E293B),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          'Add Custom Filter List',
-          style: TextStyle(color: Colors.white, fontSize: 16),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameController,
-              style: const TextStyle(color: Colors.white),
-              decoration: InputDecoration(
-                hintText: 'List name (e.g. AdGuard Base)',
-                hintStyle: const TextStyle(color: Colors.white38),
-                filled: true,
-                fillColor: Colors.white.withValues(alpha: 0.06),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: urlController,
-              style: const TextStyle(color: Colors.white),
-              keyboardType: TextInputType.url,
-              decoration: InputDecoration(
-                hintText: 'https://example.com/list.txt',
-                hintStyle: const TextStyle(color: Colors.white38),
-                filled: true,
-                fillColor: Colors.white.withValues(alpha: 0.06),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text(
-              'Cancel',
-              style: TextStyle(color: Colors.white54),
-            ),
-          ),
-          TextButton(
-            onPressed: () {
-              final url = urlController.text.trim();
-              final name = nameController.text.trim();
-              if (url.isNotEmpty) {
-                Navigator.pop(ctx);
-                final settings = ref.read(appSettingsProvider);
-                final customLists = List<Map<String, dynamic>>.from(
-                  settings.customFilterLists,
-                );
-                customLists.add({
-                  'name': name.isNotEmpty ? name : url,
-                  'url': url,
-                  'enabled': true,
-                });
-                ref
-                    .read(appSettingsProvider.notifier)
-                    .updateSettings(
-                      settings.copyWith(customFilterLists: customLists),
-                    );
-              }
-            },
-            child: const Text(
-              'Add',
-              style: TextStyle(
-                color: Color(0xFF818CF8),
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FilterListTile extends StatelessWidget {
-  final FilterList list;
-  final ValueChanged<bool> onToggle;
-  final VoidCallback? onDelete;
-
-  const _FilterListTile({
-    required this.list,
-    required this.onToggle,
-    this.onDelete,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return SwitchListTile(
-      title: Row(
-        children: [
-          Expanded(
-            child: Text(
-              list.name,
-              style: const TextStyle(color: Colors.white, fontSize: 15),
-            ),
-          ),
-          if (onDelete != null)
-            GestureDetector(
-              onTap: onDelete,
-              child: const Icon(Icons.close, color: Colors.white30, size: 18),
-            ),
-        ],
-      ),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            list.description,
-            style: const TextStyle(color: Colors.white54, fontSize: 12),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            'License: ${list.license}',
-            style: const TextStyle(color: Colors.white38, fontSize: 11),
-          ),
-        ],
-      ),
-      value: list.enabled,
-      onChanged: onToggle,
-      activeThumbColor: Colors.greenAccent,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-    );
-  }
-}
-
-// ─── Shared sub-widgets ───────────────────────────────────────────────
-
-class _SectionHeader extends StatelessWidget {
-  final String label;
-  const _SectionHeader(this.label);
+class _Section extends StatelessWidget {
+  final String title;
+  const _Section(this.title);
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
+      padding: const EdgeInsets.fromLTRB(16, 22, 16, 6),
       child: Text(
-        label.toUpperCase(),
-        style: const TextStyle(
-          color: Color(0xFF818CF8),
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.8,
-        ),
+        title.toUpperCase(),
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: Theme.of(context).colorScheme.primary,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.0,
+            ),
       ),
     );
   }
 }
 
-class _SettingsTile extends StatelessWidget {
-  final IconData icon;
-  final Color iconColor;
-  final String title;
-  final String subtitle;
-  final Widget? trailing;
-  final VoidCallback? onTap;
+class _DnsCopyRow extends StatelessWidget {
+  final String label;
+  final String host;
+  final ValueChanged<String> onCopied;
 
-  const _SettingsTile({
-    required this.icon,
-    required this.iconColor,
-    required this.title,
-    required this.subtitle,
-    this.trailing,
-    this.onTap,
+  const _DnsCopyRow({
+    required this.label,
+    required this.host,
+    required this.onCopied,
   });
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      leading: Container(
-        width: 38,
-        height: 38,
-        decoration: BoxDecoration(
-          color: iconColor.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(10),
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+              Text(host, style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+            ],
+          ),
         ),
-        child: Icon(icon, color: iconColor, size: 20),
-      ),
-      title: Text(
-        title,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 15,
-          fontWeight: FontWeight.w500,
+        IconButton(
+          tooltip: 'Copy hostname',
+          icon: const Icon(Icons.copy_rounded, size: 18),
+          onPressed: () {
+            Clipboard.setData(ClipboardData(text: host));
+            onCopied('Copied $host');
+          },
         ),
-      ),
-      subtitle: Text(
-        subtitle,
-        style: const TextStyle(color: Colors.white38, fontSize: 12),
-      ),
-      trailing: trailing,
-      onTap: onTap,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-    );
-  }
-}
-
-class _ToggleTile extends StatelessWidget {
-  final IconData icon;
-  final Color iconColor;
-  final String title;
-  final String subtitle;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-  final Color activeColor;
-
-  const _ToggleTile({
-    required this.icon,
-    required this.iconColor,
-    required this.title,
-    required this.subtitle,
-    required this.value,
-    required this.onChanged,
-    required this.activeColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return _SettingsTile(
-      icon: icon,
-      iconColor: iconColor,
-      title: title,
-      subtitle: subtitle,
-      trailing: Switch(
-        value: value,
-        onChanged: onChanged,
-        activeThumbColor: activeColor,
-      ),
+      ],
     );
   }
 }
