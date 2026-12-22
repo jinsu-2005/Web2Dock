@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../../platform/system_channel.dart';
 import '../../settings/domain/app_settings.dart';
 import '../../settings/presentation/app_settings_provider.dart';
@@ -357,9 +358,7 @@ class _AppSettingsSheetState extends ConsumerState<AppSettingsSheet> {
                       textZoomOverride: null,
                     ),
                   );
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Reset to defaults.')),
-                  );
+                  showAppToast(context, 'Reset to defaults.');
                 },
                 icon: const Icon(Icons.restore_rounded),
                 label: const Text('Reset Overrides'),

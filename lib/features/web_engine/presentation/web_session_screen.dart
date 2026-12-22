@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../../core/color_utils.dart';
 import '../../../core/widgets/app_icon_avatar.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../../platform/shortcut_channel.dart';
 import '../../../platform/storage_channel.dart';
 import '../../../platform/system_channel.dart';
@@ -251,11 +252,7 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
     final res = await channel.enterVideoPiP();
     if (!mounted) return;
     if (!res.entered && res.reason == 'no_video') {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Play a video first to use Picture-in-Picture.'),
-        ),
-      );
+      showAppToast(context, 'Play a video first to use Picture-in-Picture.');
     }
   }
 
@@ -415,14 +412,11 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
             await ref.read(webAppNotifierProvider.notifier).markShortcutInstalled(app.id);
           }
           if (!context.mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                status == 'SUCCESS'
-                    ? 'Pinned "${app.effectiveDisplayName}" to home screen.'
-                    : 'Could not pin shortcut ($status).',
-              ),
-            ),
+          showAppToast(
+            context,
+            status == 'SUCCESS'
+                ? 'Pinned ${app.effectiveDisplayName} to home screen.'
+                : 'Could not pin shortcut ($status).',
           );
         },
         onClearData: () async {
@@ -430,14 +424,11 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
           final ok = await StorageChannel.clearProfileData(app.id);
           _channel?.reload();
           if (!context.mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                ok
-                    ? 'Isolated storage, cookies, and cache cleared for ${app.effectiveDisplayName}.'
-                    : 'Could not clear browsing data.',
-              ),
-            ),
+          showAppToast(
+            context,
+            ok
+                ? 'Cleared data for ${app.effectiveDisplayName}.'
+                : 'Could not clear browsing data.',
           );
         },
         onUninstall: () {
@@ -726,25 +717,20 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
                   },
                   onBlockedRedirect: (url, host, reason) {
                     if (!mounted || host.isEmpty) return;
-                    ScaffoldMessenger.of(context)
-                      ..hideCurrentSnackBar()
-                      ..showSnackBar(
-                        SnackBar(
-                          content: Text('Shield blocked redirect to $host'),
-                          action: SnackBarAction(
-                            label: 'Allow',
-                            onPressed: () {
-                              if (!_isPreviewSession) {
-                                ref
-                                    .read(webAppNotifierProvider.notifier)
-                                    .addAppWhitelistedHost(currentApp.id, host);
-                              }
-                              _channel?.addWhitelistHost(host);
-                              _channel?.loadUrl(url);
-                            },
-                          ),
-                        ),
-                      );
+                    showAppToast(
+                      context,
+                      'Blocked redirect to $host',
+                      actionLabel: 'Allow',
+                      onAction: () {
+                        if (!_isPreviewSession) {
+                          ref
+                              .read(webAppNotifierProvider.notifier)
+                              .addAppWhitelistedHost(currentApp.id, host);
+                        }
+                        _channel?.addWhitelistHost(host);
+                        _channel?.loadUrl(url);
+                      },
+                    );
                   },
                   onLoadError: (err) {
                     if (!mounted) return;

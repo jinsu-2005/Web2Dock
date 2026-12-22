@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../../../core/color_utils.dart';
 import '../../../../core/widgets/app_icon_avatar.dart';
+import '../../../../core/widgets/app_toast.dart';
 import '../../../../platform/shortcut_channel.dart';
 import '../../../../platform/storage_channel.dart';
 import '../../../website_app/domain/web_app.dart';
@@ -29,14 +30,10 @@ class AppContextMenuSheet extends ConsumerWidget {
     if (status == 'SUCCESS') {
       await ref.read(webAppNotifierProvider.notifier).markShortcutInstalled(target.id);
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Shortcut pin requested for "${target.effectiveCardName}".')),
-        );
+        showAppToast(context, 'Pinned ${target.effectiveCardName}.');
       }
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not pin shortcut ($status).')),
-      );
+      showAppToast(context, 'Could not pin shortcut ($status).');
     }
   }
 
@@ -160,14 +157,11 @@ class AppContextMenuSheet extends ConsumerWidget {
         onClearData: () async {
           Navigator.pop(sheetCtx);
           final cleared = await StorageChannel.clearProfileData(target.id);
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text(
-                cleared
-                    ? 'Cleared isolated cookies and storage for "${target.effectiveDisplayName}".'
-                    : 'Could not clear profile storage.',
-              ),
-            ),
+          showAppToastWithMessenger(
+            messenger,
+            cleared
+                ? 'Cleared data for ${target.effectiveDisplayName}.'
+                : 'Could not clear profile storage.',
           );
         },
         onUninstall: () async {

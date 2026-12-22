@@ -6,6 +6,7 @@ class AppLinks {
   static const String appVersion = '2.0.0';
 
   // Update the repo slug here once you rename WebFuseX -> Web2Dock on GitHub.
+  static const String githubProfile = 'https://github.com/jinsu-2005';
   static const String githubRepo = 'https://github.com/jinsu-2005/WebFuseX';
   static const String githubReleases = '$githubRepo/releases';
   static const String githubIssues = '$githubRepo/issues';

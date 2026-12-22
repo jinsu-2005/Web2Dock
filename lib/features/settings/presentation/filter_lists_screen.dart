@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../../platform/shield_channel.dart';
 import '../../shield/data/filter_list_manager.dart';
 import 'app_settings_provider.dart';
@@ -38,12 +39,9 @@ class _FilterListsScreenState extends ConsumerState<FilterListsScreen> {
       await ref.read(appSettingsProvider.notifier).markFilterListsUpdated();
       if (!mounted) return;
       setState(() => _stats = stats);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '${stats.networkRules} rules active (${stats.loadedFiles} lists).',
-          ),
-        ),
+      showAppToast(
+        context,
+        '${stats.networkRules} rules active (${stats.loadedFiles} lists).',
       );
     } finally {
       if (mounted) setState(() => _isUpdating = false);

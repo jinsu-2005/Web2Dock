@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../../core/app_links.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../../platform/shield_channel.dart';
 import '../../../platform/storage_channel.dart';
 import '../../../platform/system_channel.dart';
@@ -60,7 +61,7 @@ class _AdvancedSettingsScreenState
 
   void _snack(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    showAppToast(context, msg);
   }
 
   Future<void> _updateFilterLists() async {
@@ -700,8 +701,7 @@ class _AdvancedSettingsScreenState
               _ToggleRow(
                 icon: Icons.history_rounded,
                 badgeColor: const Color(0xFF6366F1),
-                title: 'Reopen Last App',
-                caption: 'Open last used app on launch',
+                title: 'Open Last App on Launch',
                 value: settings.restorePreviousSession,
                 onChanged: notifier.setRestorePreviousSession,
               ),

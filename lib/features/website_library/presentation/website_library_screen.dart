@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/color_utils.dart';
 import '../../../core/widgets/app_icon_avatar.dart';
 import '../../../core/widgets/app_logo.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../../platform/shortcut_channel.dart';
 import '../../../platform/system_channel.dart';
 import '../../settings/presentation/advanced_settings_screen.dart';
@@ -148,14 +149,11 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
     await ref.read(webAppNotifierProvider.notifier).addApp(app);
 
     if (showFeedback && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Added ${app.effectiveDisplayName}.'),
-          action: SnackBarAction(
-            label: 'Open',
-            onPressed: () => context.push('/session/${app.id}'),
-          ),
-        ),
+      showAppToast(
+        context,
+        'Added ${app.effectiveDisplayName}.',
+        actionLabel: 'Open',
+        onAction: () => _launchApp(app.id, app.url),
       );
     }
     return app;
@@ -175,16 +173,10 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
           .read(webAppNotifierProvider.notifier)
           .markShortcutInstalled(app.id);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Pinned ${app.effectiveDisplayName}.')),
-        );
+        showAppToast(context, 'Pinned ${app.effectiveDisplayName}.');
       }
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Added ${app.effectiveDisplayName} (pin: $status).'),
-        ),
-      );
+      showAppToast(context, 'Added ${app.effectiveDisplayName} (pin: $status).');
     }
   }
 

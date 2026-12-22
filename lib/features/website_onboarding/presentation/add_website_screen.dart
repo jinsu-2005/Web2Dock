@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../../core/color_utils.dart';
 import '../../../core/widgets/app_icon_avatar.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../../platform/metadata_fetcher.dart';
 import '../../../platform/shortcut_channel.dart';
 import '../../../platform/system_channel.dart';
@@ -182,12 +183,9 @@ class _AddWebsiteScreenState extends ConsumerState<AddWebsiteScreen> {
             .read(webAppNotifierProvider.notifier)
             .markShortcutInstalled(app.id);
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Pin request sent for "${app.effectiveDisplayName}". Check your launcher.',
-              ),
-            ),
+          showAppToast(
+            context,
+            'Pinned ${app.effectiveDisplayName} to home screen.',
           );
         }
       } else {

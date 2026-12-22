@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/app_logger.dart';
 import 'core/theme/app_theme.dart';
+import 'core/widgets/app_toast.dart';
 import 'features/settings/presentation/app_settings_provider.dart';
 import 'features/shield/data/filter_list_manager.dart';
 import 'features/updates/data/update_service.dart';
@@ -165,16 +166,13 @@ class _Web2DockAppState extends ConsumerState<Web2DockApp> {
       final res = await UpdateService.checkForUpdates();
       if (!mounted) return;
       await ref.read(appSettingsProvider.notifier).markUpdateChecked();
-      if (res.hasUpdate) {
-        _messengerKey.currentState?.showSnackBar(
-          SnackBar(
-            duration: const Duration(seconds: 6),
-            content: Text('Web2Dock v${res.latestVersion} is available.'),
-            action: SnackBarAction(
-              label: 'Download',
-              onPressed: () => SystemChannel.openUrl(res.releaseUrl),
-            ),
-          ),
+      if (res.hasUpdate && _messengerKey.currentState != null) {
+        showAppToastWithMessenger(
+          _messengerKey.currentState!,
+          'Web2Dock v${res.latestVersion} is available.',
+          actionLabel: 'Download',
+          onAction: () => SystemChannel.openUrl(res.releaseUrl),
+          duration: const Duration(seconds: 4),
         );
       }
     } catch (_) {}

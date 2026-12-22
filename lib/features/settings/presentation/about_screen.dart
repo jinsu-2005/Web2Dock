@@ -138,11 +138,47 @@ class AboutScreen extends StatelessWidget {
           ),
           const SizedBox(height: 20),
           Center(
-            child: Text(
-              'Built by Jinsu J',
-              style: TextStyle(
-                fontSize: 12,
-                color: scheme.onSurfaceVariant,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(24),
+              onTap: () => SystemChannel.openUrl(AppLinks.githubProfile),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: scheme.primaryContainer.withValues(alpha: 0.7),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(
+                    color: scheme.primary.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Built by ',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: scheme.onPrimaryContainer,
+                      ),
+                    ),
+                    Text(
+                      'Jinsu J',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: scheme.primary,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(
+                      Icons.open_in_new_rounded,
+                      size: 14,
+                      color: scheme.primary,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

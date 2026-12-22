@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../../platform/system_channel.dart';
 import 'permissions_provider.dart';
 
@@ -72,9 +73,7 @@ class _WebsitePermissionsScreenState
     if (result == 'permanently_denied') {
       await _showBlockedInSettingsDialog(resource);
     } else if (result == 'denied') {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$resource permission was denied.')),
-      );
+      showAppToast(context, '$resource permission denied.');
     }
   }
 
