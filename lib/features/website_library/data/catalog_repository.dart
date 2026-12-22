@@ -392,6 +392,7 @@ class CatalogRepository {
 
         var statusCode = response.statusCode;
         var resolvedUrl = response.request?.url.toString() ?? candidate;
+        var headers = response.headers;
 
         // Some hosts reject HEAD (405/403) — fall back to lightweight GET
         if (statusCode == 405 || statusCode == 403) {
@@ -402,15 +403,26 @@ class CatalogRepository {
                   'User-Agent':
                       'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 '
                       '(KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36',
+                  'Accept':
+                      'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                  'Accept-Language': 'en-US,en;q=0.9',
                 },
               )
               .timeout(const Duration(seconds: 6));
           statusCode = getResp.statusCode;
           resolvedUrl = getResp.request?.url.toString() ?? candidate;
+          headers = getResp.headers;
         }
 
         lastCode = statusCode;
-        if (statusCode >= 200 && statusCode < 400) {
+        final isWafProtectedOnline =
+            (statusCode == 403 || statusCode == 503) &&
+            (headers.containsKey('cf-ray') ||
+                headers.containsKey('cf-mitigated') ||
+                (headers['server']?.toLowerCase().contains('cloudflare') ??
+                    false));
+
+        if ((statusCode >= 200 && statusCode < 400) || isWafProtectedOnline) {
           final isRedirected = resolvedUrl != app.primaryUrl;
           return current.copyWith(
             resolvedUrl: resolvedUrl,

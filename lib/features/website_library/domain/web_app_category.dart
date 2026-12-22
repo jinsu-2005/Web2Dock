@@ -72,6 +72,9 @@ class WebAppCategory {
     WebAppCategory(id: 'music', name: 'Music & Audio', emoji: '🎧', sortOrder: 2),
     WebAppCategory(id: 'social', name: 'Social & News', emoji: '💬', sortOrder: 3),
     WebAppCategory(id: 'tools', name: 'AI & Tools', emoji: '⚡', sortOrder: 4),
-    WebAppCategory(id: 'general', name: 'General', emoji: '🌐', sortOrder: 5),
+    WebAppCategory(id: 'learning', name: 'Reading & Learning', emoji: '📚', sortOrder: 5),
+    WebAppCategory(id: 'productivity', name: 'Productivity', emoji: '🗂️', sortOrder: 6),
+    WebAppCategory(id: 'games', name: 'Games & Fun', emoji: '🎮', sortOrder: 7),
+    WebAppCategory(id: 'general', name: 'General', emoji: '🌐', sortOrder: 8),
   ];
 }

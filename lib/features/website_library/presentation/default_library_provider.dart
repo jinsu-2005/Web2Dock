@@ -254,7 +254,8 @@ class CatalogNotifier extends StateNotifier<CatalogState> {
 
     return CatalogActionOutcome(
       success: true,
-      message: 'Added "${doc.name}" (${doc.apps.length} sites).',
+      message:
+          'Added "${doc.name}" (${doc.apps.length} ${doc.apps.length == 1 ? 'site' : 'sites'}).',
       source: source,
     );
   }
@@ -291,7 +292,8 @@ class CatalogNotifier extends StateNotifier<CatalogState> {
 
       return CatalogActionOutcome(
         success: true,
-        message: 'Imported "${doc.name}" (${doc.apps.length} sites).',
+        message:
+            'Imported "${doc.name}" (${doc.apps.length} ${doc.apps.length == 1 ? 'site' : 'sites'}).',
         source: source,
       );
     } on FormatException catch (e) {
@@ -353,7 +355,8 @@ class CatalogNotifier extends StateNotifier<CatalogState> {
         await loadCatalog();
         return CatalogActionOutcome(
           success: true,
-          message: 'Updated "${doc.name}" (${doc.apps.length} sites).',
+          message:
+              'Updated "${doc.name}" (${doc.apps.length} ${doc.apps.length == 1 ? 'site' : 'sites'}).',
           source: updated,
         );
       } else {

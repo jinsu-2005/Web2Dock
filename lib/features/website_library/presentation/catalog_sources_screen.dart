@@ -589,7 +589,7 @@ Future<bool> showConfirmExternalCatalogDialog(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${doc.apps.length} sites • ${doc.categories.length} categories',
+                    '${_plural(doc.apps.length, 'site', 'sites')} • ${_plural(doc.categories.length, 'category', 'categories')}',
                     style: const TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
@@ -704,7 +704,7 @@ class _CatalogSourceCard extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        '${source.appCount} sites • ${source.categoryCount} categories • $host',
+                        '${_plural(source.appCount, 'site', 'sites')} • ${_plural(source.categoryCount, 'category', 'categories')} • $host',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -786,6 +786,9 @@ class _CatalogSourceCard extends StatelessWidget {
     );
   }
 }
+
+String _plural(int count, String singular, String plural) =>
+    '$count ${count == 1 ? singular : plural}';
 
 class _SourceSectionLabel extends StatelessWidget {
   final String text;

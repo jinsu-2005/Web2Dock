@@ -34,6 +34,7 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
   bool _isListMode = false;
   String _searchQuery = '';
   String _selectedCategoryId = ''; // '' means All
+  String _selectedSourceId = ''; // '' means All catalog sources
 
   @override
   void dispose() {
@@ -196,9 +197,18 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
     final availableCatalog = ref.watch(defaultLibraryProvider);
     final activeExternalSources = ref.watch(
       appSettingsProvider.select(
-        (s) => s.catalogSources.where((src) => src.enabled).length,
+        (s) => s.catalogSources.where((src) => src.enabled).toList(),
       ),
     );
+    final showBuiltIn = ref.watch(
+      appSettingsProvider.select((s) => s.showBuiltInCatalog),
+    );
+    final effectiveSourceId =
+        _selectedSourceId.isEmpty ||
+            (_selectedSourceId == 'built-in' && showBuiltIn) ||
+            activeExternalSources.any((s) => s.id == _selectedSourceId)
+        ? _selectedSourceId
+        : '';
 
     // Combine user categories + any extra categories provided by external catalog feeds
     final filterChips = <({String id, String label})>[];
@@ -229,6 +239,10 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
     }
 
     bool matchesCatalog(LibraryAppRuntime item) {
+      if (effectiveSourceId.isNotEmpty &&
+          item.config.sourceFeed != effectiveSourceId) {
+        return false;
+      }
       if (_selectedCategoryId.isNotEmpty &&
           item.config.categoryId != _selectedCategoryId) {
         return false;
@@ -613,8 +627,8 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
                       ),
                       icon: const Icon(Icons.extension_outlined, size: 17),
                       label: Text(
-                        activeExternalSources > 0
-                            ? 'Sources ($activeExternalSources)'
+                        activeExternalSources.isNotEmpty
+                            ? 'Sources (${activeExternalSources.length})'
                             : 'Sources',
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
@@ -644,6 +658,55 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
                 ),
               ),
             ),
+
+            // ── Source Filter Bar (only when external catalogs are active) ───
+            if (activeExternalSources.isNotEmpty)
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: 40,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          showCheckmark: false,
+                          visualDensity: VisualDensity.compact,
+                          label: const Text('All Sources'),
+                          selected: effectiveSourceId.isEmpty,
+                          onSelected: (_) =>
+                              setState(() => _selectedSourceId = ''),
+                        ),
+                      ),
+                      if (showBuiltIn)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            showCheckmark: false,
+                            visualDensity: VisualDensity.compact,
+                            label: const Text('Starter'),
+                            selected: effectiveSourceId == 'built-in',
+                            onSelected: (_) =>
+                                setState(() => _selectedSourceId = 'built-in'),
+                          ),
+                        ),
+                      for (final src in activeExternalSources)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            showCheckmark: false,
+                            visualDensity: VisualDensity.compact,
+                            label: Text(src.name),
+                            selected: effectiveSourceId == src.id,
+                            onSelected: (_) =>
+                                setState(() => _selectedSourceId = src.id),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
 
             if (catalogState.isLoading)
               const SliverToBoxAdapter(
@@ -732,14 +795,27 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Text(
-              heading.toUpperCase(),
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.9,
-                color: Theme.of(context).colorScheme.primary,
-              ),
+            child: Row(
+              children: [
+                Text(
+                  heading.toUpperCase(),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.9,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '• ${items.length}',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ),
           ),
         ),

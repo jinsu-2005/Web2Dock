@@ -63,6 +63,8 @@ class AppIconAvatar extends StatelessWidget {
         height: size,
         memCacheWidth: px,
         memCacheHeight: px,
+        fadeInDuration: const Duration(milliseconds: 120),
+        fadeOutDuration: const Duration(milliseconds: 80),
         fit: fit,
         placeholder: (_, _) => _fallback(),
         errorWidget: (_, _, _) => _fallback(),

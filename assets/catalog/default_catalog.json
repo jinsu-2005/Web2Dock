@@ -8,7 +8,10 @@
     { "id": "anime", "title": "Anime & Manga", "emoji": "🎬", "sortOrder": 1 },
     { "id": "music", "title": "Music & Audio", "emoji": "🎧", "sortOrder": 2 },
     { "id": "social", "title": "Social & News", "emoji": "💬", "sortOrder": 3 },
-    { "id": "tools", "title": "AI & Tools", "emoji": "⚡", "sortOrder": 4 }
+    { "id": "tools", "title": "AI & Tools", "emoji": "⚡", "sortOrder": 4 },
+    { "id": "learning", "title": "Reading & Learning", "emoji": "📚", "sortOrder": 5 },
+    { "id": "productivity", "title": "Productivity", "emoji": "🗂️", "sortOrder": 6 },
+    { "id": "games", "title": "Games & Fun", "emoji": "🎮", "sortOrder": 7 }
   ],
   "apps": [
     {
@@ -17,7 +20,7 @@
       "mirrors": ["https://www.youtube.com/"],
       "categoryId": "streaming",
       "name": "YouTube",
-      "description": "Ad-free videos, shorts, and live streams with PiP",
+      "description": "Ad-free videos, shorts, and live streams with video PiP",
       "badges": ["Video", "PiP"],
       "priority": 10,
       "isFeatured": true
@@ -78,6 +81,28 @@
       "isFeatured": false
     },
     {
+      "id": "vimeo",
+      "primaryUrl": "https://vimeo.com/",
+      "mirrors": [],
+      "categoryId": "streaming",
+      "name": "Vimeo",
+      "description": "Indie short films, animations, and HD showcases",
+      "badges": ["HD", "Indie"],
+      "priority": 5,
+      "isFeatured": false
+    },
+    {
+      "id": "dailymotion",
+      "primaryUrl": "https://www.dailymotion.com/",
+      "mirrors": [],
+      "categoryId": "streaming",
+      "name": "Dailymotion",
+      "description": "Global video platform for news, sports, and creators",
+      "badges": ["Video"],
+      "priority": 4,
+      "isFeatured": false
+    },
+    {
       "id": "crunchyroll",
       "primaryUrl": "https://www.crunchyroll.com/",
       "mirrors": [],
@@ -85,7 +110,19 @@
       "name": "Crunchyroll",
       "description": "Official anime simulcasts, catalog, and release calendar",
       "scheduleUrl": "https://www.crunchyroll.com/simulcastcalendar",
-      "badges": ["Official", "Schedule"],
+      "badges": ["Official"],
+      "priority": 10,
+      "isFeatured": true
+    },
+    {
+      "id": "livechart",
+      "primaryUrl": "https://www.livechart.me/schedule",
+      "mirrors": ["https://www.livechart.me/"],
+      "categoryId": "anime",
+      "name": "LiveChart.me",
+      "description": "Live episode airing countdowns and weekly anime schedule",
+      "scheduleUrl": "https://www.livechart.me/schedule",
+      "badges": ["Countdowns"],
       "priority": 10,
       "isFeatured": true
     },
@@ -108,7 +145,7 @@
       "name": "AniList",
       "description": "Track anime & manga with seasonal airing schedules",
       "scheduleUrl": "https://anilist.co/search/anime/this-season",
-      "badges": ["Tracker", "Schedule"],
+      "badges": ["Tracker"],
       "priority": 8,
       "isFeatured": false
     },
@@ -120,8 +157,19 @@
       "name": "MyAnimeList",
       "description": "Anime database, seasonal charts, and episode rankings",
       "scheduleUrl": "https://myanimelist.net/anime/season/schedule",
-      "badges": ["Database", "Schedule"],
+      "badges": ["Database"],
       "priority": 8,
+      "isFeatured": false
+    },
+    {
+      "id": "webtoon",
+      "primaryUrl": "https://www.webtoons.com/",
+      "mirrors": [],
+      "categoryId": "anime",
+      "name": "WEBTOON",
+      "description": "Vertical-scroll comics and manhwa updated daily",
+      "badges": ["Comics"],
+      "priority": 7,
       "isFeatured": false
     },
     {
@@ -132,7 +180,7 @@
       "name": "RetroCrush",
       "description": "Free classic and retro anime series & movies",
       "badges": ["Free", "Classic"],
-      "priority": 7,
+      "priority": 6,
       "isFeatured": false
     },
     {
@@ -180,6 +228,17 @@
       "isFeatured": false
     },
     {
+      "id": "somafm",
+      "primaryUrl": "https://somafm.com/",
+      "mirrors": [],
+      "categoryId": "music",
+      "name": "SomaFM",
+      "description": "Listener-supported, commercial-free ambient & chill radio",
+      "badges": ["Ad-Free", "Radio"],
+      "priority": 5,
+      "isFeatured": false
+    },
+    {
       "id": "reddit",
       "primaryUrl": "https://www.reddit.com/",
       "mirrors": ["https://old.reddit.com/"],
@@ -198,6 +257,17 @@
       "name": "X",
       "description": "Sandboxed timeline without background tracking",
       "badges": ["Social"],
+      "priority": 8,
+      "isFeatured": false
+    },
+    {
+      "id": "bluesky",
+      "primaryUrl": "https://bsky.app/",
+      "mirrors": [],
+      "categoryId": "social",
+      "name": "Bluesky",
+      "description": "Open decentralized social network web app",
+      "badges": ["Open", "Social"],
       "priority": 8,
       "isFeatured": false
     },
@@ -224,6 +294,17 @@
       "isFeatured": false
     },
     {
+      "id": "lobsters",
+      "primaryUrl": "https://lobste.rs/",
+      "mirrors": [],
+      "categoryId": "social",
+      "name": "Lobsters",
+      "description": "Computing-focused developer link aggregator",
+      "badges": ["Dev", "News"],
+      "priority": 6,
+      "isFeatured": false
+    },
+    {
       "id": "chatgpt",
       "primaryUrl": "https://chatgpt.com/",
       "mirrors": [],
@@ -240,8 +321,19 @@
       "mirrors": [],
       "categoryId": "tools",
       "name": "Claude",
-      "description": "AI writing and coding workspace",
+      "description": "AI writing, analysis, and coding workspace",
       "badges": ["AI"],
+      "priority": 9,
+      "isFeatured": false
+    },
+    {
+      "id": "perplexity",
+      "primaryUrl": "https://www.perplexity.ai/",
+      "mirrors": [],
+      "categoryId": "tools",
+      "name": "Perplexity",
+      "description": "AI answer engine with live web citations",
+      "badges": ["AI", "Search"],
       "priority": 9,
       "isFeatured": false
     },
@@ -276,6 +368,160 @@
       "description": "Collaborative hand-drawn whiteboard",
       "badges": ["Whiteboard"],
       "priority": 6,
+      "isFeatured": false
+    },
+    {
+      "id": "deepl",
+      "primaryUrl": "https://www.deepl.com/translator",
+      "mirrors": [],
+      "categoryId": "tools",
+      "name": "DeepL",
+      "description": "Accurate neural language translator",
+      "badges": ["Translate"],
+      "priority": 6,
+      "isFeatured": false
+    },
+    {
+      "id": "mdn_docs",
+      "primaryUrl": "https://developer.mozilla.org/",
+      "mirrors": [],
+      "categoryId": "learning",
+      "name": "MDN Web Docs",
+      "description": "Authoritative web platform documentation and guides",
+      "badges": ["Docs", "Web"],
+      "priority": 9,
+      "isFeatured": false
+    },
+    {
+      "id": "dev_to",
+      "primaryUrl": "https://dev.to/",
+      "mirrors": [],
+      "categoryId": "learning",
+      "name": "DEV Community",
+      "description": "Open developer articles, tutorials, and discussions",
+      "badges": ["Articles"],
+      "priority": 8,
+      "isFeatured": false
+    },
+    {
+      "id": "khan_academy",
+      "primaryUrl": "https://www.khanacademy.org/",
+      "mirrors": [],
+      "categoryId": "learning",
+      "name": "Khan Academy",
+      "description": "Free math, science, and computer science courses",
+      "badges": ["Free", "Courses"],
+      "priority": 8,
+      "isFeatured": false
+    },
+    {
+      "id": "project_gutenberg",
+      "primaryUrl": "https://www.gutenberg.org/",
+      "mirrors": [],
+      "categoryId": "learning",
+      "name": "Project Gutenberg",
+      "description": "70,000+ free public-domain eBooks to read online",
+      "badges": ["eBooks", "Free"],
+      "priority": 7,
+      "isFeatured": false
+    },
+    {
+      "id": "stackoverflow",
+      "primaryUrl": "https://stackoverflow.com/",
+      "mirrors": [],
+      "categoryId": "learning",
+      "name": "Stack Overflow",
+      "description": "Programming Q&A without banner clutter",
+      "badges": ["Dev", "Q&A"],
+      "priority": 7,
+      "isFeatured": false
+    },
+    {
+      "id": "proton_mail",
+      "primaryUrl": "https://mail.proton.me/",
+      "mirrors": [],
+      "categoryId": "productivity",
+      "name": "Proton Mail",
+      "description": "End-to-end encrypted email in its own sandbox",
+      "badges": ["Privacy", "Mail"],
+      "priority": 9,
+      "isFeatured": false
+    },
+    {
+      "id": "cryptpad",
+      "primaryUrl": "https://cryptpad.fr/",
+      "mirrors": [],
+      "categoryId": "productivity",
+      "name": "CryptPad",
+      "description": "Zero-knowledge encrypted docs, sheets, and kanban",
+      "badges": ["Privacy", "Docs"],
+      "priority": 8,
+      "isFeatured": false
+    },
+    {
+      "id": "draw_io",
+      "primaryUrl": "https://app.diagrams.net/",
+      "mirrors": [],
+      "categoryId": "productivity",
+      "name": "Draw.io",
+      "description": "Free flowchart and architecture diagram editor",
+      "badges": ["Diagrams"],
+      "priority": 7,
+      "isFeatured": false
+    },
+    {
+      "id": "fast_com",
+      "primaryUrl": "https://fast.com/",
+      "mirrors": [],
+      "categoryId": "productivity",
+      "name": "Fast.com",
+      "description": "Instant minimal internet speed test by Netflix",
+      "badges": ["Speedtest"],
+      "priority": 7,
+      "isFeatured": false
+    },
+    {
+      "id": "lichess",
+      "primaryUrl": "https://lichess.org/",
+      "mirrors": [],
+      "categoryId": "games",
+      "name": "Lichess",
+      "description": "Free, ad-free, open-source chess server & puzzles",
+      "badges": ["Open", "Chess"],
+      "priority": 10,
+      "isFeatured": true
+    },
+    {
+      "id": "game_2048",
+      "primaryUrl": "https://play2048.co/",
+      "mirrors": [],
+      "categoryId": "games",
+      "name": "2048",
+      "description": "Classic lightweight sliding tile puzzle",
+      "badges": ["Puzzle"],
+      "priority": 8,
+      "isFeatured": false
+    },
+    {
+      "id": "slow_roads",
+      "primaryUrl": "https://slowroads.io/",
+      "mirrors": [],
+      "categoryId": "games",
+      "name": "Slow Roads",
+      "description": "Endless scenic WebGL driving zen simulator",
+      "badges": ["3D", "Chill"],
+      "priority": 8,
+      "isFeatured": false
+    },
+    {
+      "id": "poki",
+      "primaryUrl": "https://poki.com/",
+      "mirrors": [],
+      "categoryId": "games",
+      "name": "Poki",
+      "description": "Instant mobile browser arcade games",
+      "badges": ["Arcade"],
+      "priority": 7,
       "isFeatured": false
     }
   ]

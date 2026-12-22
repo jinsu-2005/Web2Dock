@@ -229,12 +229,70 @@ class CatalogAppCard extends StatelessWidget {
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
-                    if (item.config.badges.isNotEmpty) ...[
+                    if (item.config.badges.isNotEmpty ||
+                        (item.config.scheduleUrl != null &&
+                            onOpenSchedule != null) ||
+                        item.config.isFromExternalFeed) ...[
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 6,
                         runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
+                          if (item.config.scheduleUrl != null &&
+                              onOpenSchedule != null)
+                            InkWell(
+                              borderRadius: BorderRadius.circular(6),
+                              onTap: onOpenSchedule,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: scheme.primaryContainer,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.calendar_today_rounded,
+                                      size: 10,
+                                      color: scheme.onPrimaryContainer,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'Schedule',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: scheme.onPrimaryContainer,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          if (item.config.isFromExternalFeed)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: scheme.tertiaryContainer,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                'External',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.onTertiaryContainer,
+                                ),
+                              ),
+                            ),
                           for (final badge in item.config.badges.take(3))
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
