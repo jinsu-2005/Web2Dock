@@ -67,14 +67,8 @@ class WebAppCategory {
   }
 
   static const List<WebAppCategory> defaults = [
-    WebAppCategory(id: 'streaming', name: 'Video & Streaming', emoji: '🍿', sortOrder: 0),
-    WebAppCategory(id: 'anime', name: 'Anime & Manga', emoji: '🎬', sortOrder: 1),
-    WebAppCategory(id: 'music', name: 'Music & Audio', emoji: '🎧', sortOrder: 2),
-    WebAppCategory(id: 'social', name: 'Social & News', emoji: '💬', sortOrder: 3),
-    WebAppCategory(id: 'tools', name: 'AI & Tools', emoji: '⚡', sortOrder: 4),
-    WebAppCategory(id: 'learning', name: 'Reading & Learning', emoji: '📚', sortOrder: 5),
-    WebAppCategory(id: 'productivity', name: 'Productivity', emoji: '🗂️', sortOrder: 6),
-    WebAppCategory(id: 'games', name: 'Games & Fun', emoji: '🎮', sortOrder: 7),
-    WebAppCategory(id: 'general', name: 'General', emoji: '🌐', sortOrder: 8),
+    WebAppCategory(id: 'general', name: 'General', emoji: '🌐', sortOrder: 0),
+    WebAppCategory(id: 'media', name: 'Media', emoji: '🎬', sortOrder: 1),
+    WebAppCategory(id: 'tools', name: 'Tools', emoji: '⚡', sortOrder: 2),
   ];
 }

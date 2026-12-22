@@ -634,7 +634,9 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
                       ),
                     ),
                     TextButton.icon(
-                      onPressed: catalogState.isCheckingHealth
+                      onPressed:
+                          catalogState.isCheckingHealth ||
+                              catalogState.allApps.isEmpty
                           ? null
                           : () => ref
                                 .read(catalogNotifierProvider.notifier)
@@ -659,8 +661,11 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
               ),
             ),
 
-            // ── Source Filter Bar (only when external catalogs are active) ───
-            if (activeExternalSources.isNotEmpty)
+            // ── Source Filter Bar (only when 2+ catalog sources are active) ──
+            if (activeExternalSources.length > 1 ||
+                (activeExternalSources.isNotEmpty &&
+                    showBuiltIn &&
+                    catalogState.builtInAppCount > 0))
               SliverToBoxAdapter(
                 child: SizedBox(
                   height: 40,
@@ -679,7 +684,7 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
                               setState(() => _selectedSourceId = ''),
                         ),
                       ),
-                      if (showBuiltIn)
+                      if (showBuiltIn && catalogState.builtInAppCount > 0)
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: ChoiceChip(
@@ -728,12 +733,19 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
                       padding: const EdgeInsets.all(16),
                       child: Row(
                         children: [
+                          Icon(
+                            isFiltering
+                                ? Icons.search_off_rounded
+                                : Icons.extension_outlined,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: Text(
                               isFiltering
                                   ? 'No matching catalog sites.'
                                   : catalogState.allApps.isEmpty
-                                      ? 'No catalog sources enabled. Add a JSON feed or enable the starter catalog.'
+                                      ? 'No catalog connected yet. Import a custom JSON catalog or tap + Add for any site.'
                                       : 'All catalog sites are installed.',
                               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                 color: scheme.onSurfaceVariant,
@@ -744,7 +756,7 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
                             const SizedBox(width: 12),
                             FilledButton.tonal(
                               onPressed: _openCatalogSources,
-                              child: const Text('Sources'),
+                              child: const Text('Add'),
                             ),
                           ],
                         ],

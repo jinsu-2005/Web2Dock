@@ -2,47 +2,21 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:web2dock/features/website_library/data/catalog_repository.dart';
+import 'package:web2dock/features/website_library/domain/library_models.dart';
 import 'package:web2dock/features/website_library/domain/web_app_category.dart';
 
 void main() {
   group('Default Catalog Integrity', () {
-    test('assets/catalog/default_catalog.json parses cleanly with valid entries', () {
+    test('assets/catalog/default_catalog.json parses cleanly as an empty BYO catalog', () {
       final file = File('assets/catalog/default_catalog.json');
       expect(file.existsSync(), isTrue);
 
-      final parsed = CatalogRepository.parseAndValidateCatalogJson(
-        file.readAsStringSync(),
-        sourceFeed: 'built-in',
-      );
-      final doc = parsed.document;
+      final raw = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      final doc = CatalogDocument.fromJson(raw, sourceFeed: 'built-in');
 
       expect(doc.schemaVersion, 2);
-      expect(doc.categories, isNotEmpty);
-      expect(doc.apps, isNotEmpty);
-      expect(parsed.warnings, isEmpty);
-
-      final categoryIds = doc.categories.map((c) => c.id).toSet();
-      expect(categoryIds.length, doc.categories.length,
-          reason: 'Duplicate category IDs found');
-
-      final appIds = <String>{};
-      for (final app in doc.apps) {
-        expect(appIds.add(app.id), isTrue,
-            reason: 'Duplicate catalog app id: ${app.id}');
-        expect(
-          categoryIds.contains(app.categoryId),
-          isTrue,
-          reason: 'App ${app.id} references unknown categoryId ${app.categoryId}',
-        );
-        final uri = Uri.tryParse(app.primaryUrl);
-        expect(uri, isNotNull, reason: 'Invalid primaryUrl for ${app.id}');
-        expect(
-          uri!.scheme == 'https' || uri.scheme == 'http',
-          isTrue,
-          reason: 'Non-HTTP URL for ${app.id}: ${app.primaryUrl}',
-        );
-        expect(uri.host, isNotEmpty, reason: 'Missing host for ${app.id}');
-      }
+      expect(doc.categories, isEmpty);
+      expect(doc.apps, isEmpty);
     });
 
     test('docs/catalog_template.json parses cleanly as valid v2 template', () {

@@ -376,42 +376,44 @@ class _CatalogSourcesScreenState extends ConsumerState<CatalogSourcesScreen> {
             ],
           ),
 
-          // ── Built-in Starter Catalog ───────────────────────────────────────
-          const _SourceSectionLabel('Built-In'),
-          Card(
-            margin: EdgeInsets.zero,
-            child: SwitchListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 4,
-              ),
-              secondary: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF6366F1).withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(10),
+          // ── Built-in Starter Catalog (only shown if bundled catalog is non-empty)
+          if (catalogState.builtInAppCount > 0) ...[
+            const _SourceSectionLabel('Built-In'),
+            Card(
+              margin: EdgeInsets.zero,
+              child: SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 4,
                 ),
-                child: const Icon(
-                  Icons.verified_rounded,
-                  color: Color(0xFF6366F1),
-                  size: 19,
+                secondary: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF6366F1).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.verified_rounded,
+                    color: Color(0xFF6366F1),
+                    size: 19,
+                  ),
                 ),
+                title: const Text(
+                  'Web2Dock Built-In',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  '${_plural(catalogState.builtInAppCount, 'site', 'sites')} bundled',
+                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                ),
+                value: settings.showBuiltInCatalog,
+                onChanged: (v) => ref
+                    .read(catalogNotifierProvider.notifier)
+                    .setShowBuiltInCatalog(v),
               ),
-              title: const Text(
-                'Web2Dock Starter',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-              ),
-              subtitle: Text(
-                '${catalogState.builtInAppCount} official web apps',
-                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-              ),
-              value: settings.showBuiltInCatalog,
-              onChanged: (v) => ref
-                  .read(catalogNotifierProvider.notifier)
-                  .setShowBuiltInCatalog(v),
             ),
-          ),
+          ],
 
           // ── External Catalogs ──────────────────────────────────────────────
           _SourceSectionLabel(
