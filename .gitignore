@@ -46,6 +46,3 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
-
-# Local raw screenshots (compressed WebP copies live in docs/screenshots/)
-web2dock screenshots/

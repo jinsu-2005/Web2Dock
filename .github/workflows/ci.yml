@@ -22,10 +22,10 @@ jobs:
     name: Analyze, Test & Verify Android Build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -54,6 +54,6 @@ jobs:
       - name: Bootstrap Gradle wrapper & verify Android debug APK build
         run: flutter build apk --debug
 
-      - name: Run Android Kotlin unit tests
+      - name: Run Android app Kotlin unit tests
         working-directory: android
-        run: chmod +x gradlew && ./gradlew testDebugUnitTest --no-daemon
+        run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest --no-daemon

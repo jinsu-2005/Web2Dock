@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Web2Dock - Websites as Fast Android Apps</title>
-  <meta name="description" content="Turn any website into a fast, isolated, ad-free Android app. Built-in 395k-rule ad blocker, privacy-first permissions, and modular catalogs." />
+  <meta name="description" content="Turn any website into a fast, isolated, ad-free Android app. Pin to home screen, 395k-rule ad blocker, biometric lock, privacy-first permissions, and modular catalogs." />
   <meta name="theme-color" content="#0B0F1A" />
   <meta property="og:title" content="Web2Dock - Websites as Fast Android Apps" />
-  <meta property="og:description" content="Isolated cookies per app, 395k-rule ad blocker, clean home launcher, and one-tap external catalogs. GNU GPL-3.0." />
+  <meta property="og:description" content="Pin any website to your Android home screen with isolated cookies, a 395k-rule ad blocker, biometric lock, and one-tap external catalogs. GNU GPL-3.0." />
   <meta property="og:image" content="https://jinsu-2005.github.io/Web2Dock/assets/AppIcon.png" />
   <meta property="og:url" content="https://jinsu-2005.github.io/Web2Dock/" />
   <meta property="og:type" content="website" />
@@ -40,7 +40,7 @@
         <button type="button" id="themeToggle" class="icon-btn" aria-label="Toggle light and dark theme" title="Switch theme">
           <i class="ph-bold ph-sun" id="themeIcon" aria-hidden="true"></i>
         </button>
-        <a href="https://github.com/jinsu-2005/Web2Dock/releases/latest/download/Web2Dock-arm64-v8a.apk" class="btn btn-primary btn-sm">
+        <a href="https://github.com/jinsu-2005/Web2Dock/releases/latest/download/Web2Dock-universal.apk" class="btn btn-primary btn-sm">
           <i class="ph-bold ph-download-simple" aria-hidden="true"></i>
           <span>Download APK</span>
         </a>
@@ -56,10 +56,10 @@
           <p class="eyebrow">OPEN-SOURCE FOR ANDROID</p>
           <h1>Websites as fast, ad-free Android apps.</h1>
           <p class="hero-sub">
-            Dock any website into a clean home launcher with isolated cookies, a 395k-rule ad blocker, and zero bloat.
+            Pin any website to your home screen with isolated cookies, a 395k-rule ad blocker, and zero bloat.
           </p>
           <div class="hero-ctas">
-            <a href="https://github.com/jinsu-2005/Web2Dock/releases/latest/download/Web2Dock-arm64-v8a.apk" class="btn btn-primary">
+            <a href="https://github.com/jinsu-2005/Web2Dock/releases/latest/download/Web2Dock-universal.apk" class="btn btn-primary">
               <i class="ph-bold ph-download-simple" aria-hidden="true"></i>
               <span>Download APK</span>
             </a>
@@ -68,15 +68,22 @@
               <span>GitHub</span>
             </a>
           </div>
+          <p class="hero-apk-links">
+            <span>Universal (Android 8.0+)</span>
+            <span aria-hidden="true">&middot;</span>
+            <a href="https://github.com/jinsu-2005/Web2Dock/releases/latest/download/Web2Dock-arm64-v8a.apk">ARM64 (19 MB)</a>
+            <span aria-hidden="true">&middot;</span>
+            <a href="https://github.com/jinsu-2005/Web2Dock/releases/latest/download/Web2Dock-armeabi-v7a.apk">ARMv7 (17 MB)</a>
+          </p>
         </div>
 
         <div class="hero-visual">
           <div class="phone-stage">
             <figure class="phone-frame phone-primary">
-              <img src="screenshots/home-light.webp" alt="Web2Dock Home Hub showing search, recent apps, and My Apps grid" width="540" height="1200" fetchpriority="high" />
+              <img src="screenshots/01-home-light.webp" alt="Web2Dock Home Hub showing search, recent apps, and My Apps grid" width="540" height="1200" fetchpriority="high" />
             </figure>
             <figure class="phone-frame phone-secondary">
-              <img src="screenshots/my-apps-dark.webp" alt="Web2Dock Dark Mode My Apps grid with high-resolution icons" width="540" height="1200" fetchpriority="high" />
+              <img src="screenshots/02-my-apps-dark.webp" alt="Web2Dock Dark Mode My Apps grid with high-resolution icons" width="540" height="1200" fetchpriority="high" />
             </figure>
           </div>
         </div>
@@ -94,58 +101,58 @@
         <div class="gallery-track" role="region" aria-label="App screenshots">
           <figure class="shot-card">
             <div class="shot-frame">
-              <img src="screenshots/home-light.webp" alt="Web2Dock Home Page in light mode" width="540" height="1200" loading="lazy" />
+              <img src="screenshots/01-home-light.webp" alt="Web2Dock Home Page in light mode" width="540" height="1200" loading="lazy" />
             </div>
             <figcaption>Home Hub (Light)</figcaption>
           </figure>
 
           <figure class="shot-card">
             <div class="shot-frame">
-              <img src="screenshots/my-apps-dark.webp" alt="Web2Dock My Apps grid in dark mode" width="540" height="1200" loading="lazy" />
+              <img src="screenshots/02-my-apps-dark.webp" alt="Web2Dock My Apps grid in dark mode" width="540" height="1200" loading="lazy" />
             </div>
             <figcaption>My Apps (Dark)</figcaption>
           </figure>
 
           <figure class="shot-card">
             <div class="shot-frame">
-              <img src="screenshots/catalog-grid-dark.webp" alt="Minimalist Catalog Grid with one-tap add badges" width="540" height="1200" loading="lazy" />
+              <img src="screenshots/03-catalog-grid-dark.webp" alt="Minimalist Catalog Grid with one-tap add badges" width="540" height="1200" loading="lazy" />
             </div>
             <figcaption>Minimal Catalog Grid</figcaption>
           </figure>
 
           <figure class="shot-card">
             <div class="shot-frame">
-              <img src="screenshots/app-menu-dark.webp" alt="Home page with per-app quick actions sheet" width="540" height="1200" loading="lazy" />
+              <img src="screenshots/04-app-menu-dark.webp" alt="Home page with per-app quick actions sheet including Pin to Home Screen" width="540" height="1200" loading="lazy" />
             </div>
-            <figcaption>Per-App Quick Actions</figcaption>
+            <figcaption>Pin &amp; Quick Actions</figcaption>
           </figure>
 
           <figure class="shot-card">
             <div class="shot-frame">
-              <img src="screenshots/settings-shield-dark.webp" alt="Web2Dock Shield settings in dark mode" class="img-dark" width="540" height="1200" loading="lazy" />
-              <img src="screenshots/settings-shield-light.webp" alt="Web2Dock Shield settings in light mode" class="img-light" width="540" height="1200" loading="lazy" />
+              <img src="screenshots/05-settings-shield-dark.webp" alt="Web2Dock Shield settings in dark mode" class="img-dark" width="540" height="1200" loading="lazy" />
+              <img src="screenshots/06-settings-shield-light.webp" alt="Web2Dock Shield settings in light mode" class="img-light" width="540" height="1200" loading="lazy" />
             </div>
             <figcaption>Shield &amp; Privacy</figcaption>
           </figure>
 
           <figure class="shot-card">
             <div class="shot-frame">
-              <img src="screenshots/settings-browsing-dark.webp" alt="Browsing and Control Handle settings in dark mode" class="img-dark" width="540" height="1200" loading="lazy" />
-              <img src="screenshots/settings-browsing-light.webp" alt="Browsing and Control Handle settings in light mode" class="img-light" width="540" height="1200" loading="lazy" />
+              <img src="screenshots/07-settings-browsing-dark.webp" alt="Browsing and Control Handle settings in dark mode" class="img-dark" width="540" height="1200" loading="lazy" />
+              <img src="screenshots/08-settings-browsing-light.webp" alt="Browsing and Control Handle settings in light mode" class="img-light" width="540" height="1200" loading="lazy" />
             </div>
             <figcaption>Browsing &amp; DNS</figcaption>
           </figure>
 
           <figure class="shot-card">
             <div class="shot-frame">
-              <img src="screenshots/handle-studio.webp" alt="Customizable Control Handle studio" width="540" height="1200" loading="lazy" />
+              <img src="screenshots/09-handle-studio.webp" alt="Customizable Control Handle studio" width="540" height="1200" loading="lazy" />
             </div>
             <figcaption>Control Handle Studio</figcaption>
           </figure>
 
           <figure class="shot-card">
             <div class="shot-frame">
-              <img src="screenshots/drawer-bottom-oled.webp" alt="Optional OLED Black session toolbar" width="540" height="1200" loading="lazy" />
+              <img src="screenshots/10-session-toolbar-oled.webp" alt="Optional OLED Black session toolbar" width="540" height="1200" loading="lazy" />
             </div>
             <figcaption>Session Toolbar</figcaption>
           </figure>
@@ -197,37 +204,61 @@
       </div>
     </section>
 
-    <!-- Clean 2x2 Feature Cards -->
+    <!-- Concise 8-Feature Grid -->
     <section id="features" class="section section-alt">
       <div class="container">
         <div class="section-head">
-          <h2>Built fast. Zero clutter.</h2>
+          <h2>Everything built in. Zero bloat.</h2>
           <p>Free, local-only, and open-source under GNU GPL-3.0.</p>
         </div>
 
         <div class="feature-grid">
           <article class="feature-card">
-            <div class="card-icon"><i class="ph-fill ph-shield-check" aria-hidden="true"></i></div>
-            <h3>395k+ Ad &amp; Redirect Shield</h3>
-            <p>Native Kotlin filter engine blocks ads, trackers, popups, and bad redirects automatically.</p>
+            <div class="card-icon"><i class="ph-bold ph-device-mobile-camera" aria-hidden="true"></i></div>
+            <h3>Add to Home Screen</h3>
+            <p>Pin any website to your Android launcher as a standalone app with a custom name and HD icon.</p>
           </article>
 
           <article class="feature-card">
-            <div class="card-icon"><i class="ph-bold ph-lock-key" aria-hidden="true"></i></div>
-            <h3>Isolated Apps &amp; Biometric Lock</h3>
-            <p>Separate cookies per app, auto-wiping Incognito sessions, and fingerprint lock.</p>
+            <div class="card-icon"><i class="ph-fill ph-shield-check" aria-hidden="true"></i></div>
+            <h3>395k+ Ad &amp; Redirect Shield</h3>
+            <p>Native Kotlin filter blocks ads, trackers, popups, and bad redirects with a live Blocked Log.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="card-icon"><i class="ph-bold ph-browsers" aria-hidden="true"></i></div>
+            <h3>Isolated Apps &amp; Incognito</h3>
+            <p>Separate cookies and logins per app, plus auto-wiping private sessions.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="card-icon"><i class="ph-bold ph-fingerprint" aria-hidden="true"></i></div>
+            <h3>Biometric App Lock</h3>
+            <p>Protect individual web apps behind fingerprint or device PIN.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="card-icon"><i class="ph-bold ph-sliders-horizontal" aria-hidden="true"></i></div>
+            <h3>Control Handle 2.0</h3>
+            <p>7 shapes, Glass or Glow styles, drag to any edge, and OLED Black, Dark Blue, or custom panels.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="card-icon"><i class="ph-bold ph-picture-in-picture" aria-hidden="true"></i></div>
+            <h3>Video PiP &amp; Background Play</h3>
+            <p>Watch videos in floating Picture-in-Picture, keep audio running, or switch Desktop mode.</p>
           </article>
 
           <article class="feature-card">
             <div class="card-icon"><i class="ph-bold ph-hand-palm" aria-hidden="true"></i></div>
             <h3>Permissions Off by Default</h3>
-            <p>Camera, Mic, and Location stay off. Android only asks if you enable one and a site requests it.</p>
+            <p>Camera, Mic, and Location stay off until you enable one and a site requests access.</p>
           </article>
 
           <article class="feature-card">
-            <div class="card-icon"><i class="ph-bold ph-squares-four" aria-hidden="true"></i></div>
-            <h3>Shortcuts, PiP &amp; Custom Handle</h3>
-            <p>Auto-fetch HD site icons, pin home shortcuts, watch in PiP, and customize the session handle.</p>
+            <div class="card-icon"><i class="ph-bold ph-folders" aria-hidden="true"></i></div>
+            <h3>HD Icons, Folders &amp; Backups</h3>
+            <p>Auto-fetches crisp site icons, organizes folders, and exports offline JSON backups with zero telemetry.</p>
           </article>
         </div>
       </div>
@@ -238,14 +269,15 @@
       <div class="container cta-box">
         <div>
           <h2>Ready to try Web2Dock?</h2>
-          <p>Direct 1-click APK for Android 8.0+ (GNU GPL-3.0).</p>
+          <p>Universal APK works on every Android 8.0+ phone or tablet (GNU GPL-3.0).</p>
           <div class="alt-downloads">
-            <a href="https://github.com/jinsu-2005/Web2Dock/releases/latest/download/Web2Dock-universal.apk">Universal APK</a>
+            <a href="https://github.com/jinsu-2005/Web2Dock/releases/latest/download/Web2Dock-arm64-v8a.apk">ARM64 (19 MB)</a>
+            <a href="https://github.com/jinsu-2005/Web2Dock/releases/latest/download/Web2Dock-armeabi-v7a.apk">ARMv7 (17 MB)</a>
             <a href="https://github.com/jinsu-2005/Web2Dock/releases/latest" target="_blank" rel="noopener noreferrer">All Releases</a>
             <a href="https://github.com/jinsu-2005/Web2Dock/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a>
           </div>
         </div>
-        <a href="https://github.com/jinsu-2005/Web2Dock/releases/latest/download/Web2Dock-arm64-v8a.apk" class="btn btn-primary">
+        <a href="https://github.com/jinsu-2005/Web2Dock/releases/latest/download/Web2Dock-universal.apk" class="btn btn-primary">
           <i class="ph-bold ph-download-simple" aria-hidden="true"></i>
           <span>Download APK</span>
         </a>

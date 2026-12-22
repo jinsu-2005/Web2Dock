@@ -237,6 +237,25 @@ html[data-theme="light"] .img-dark { display: none; }
   gap: 10px;
 }
 
+.hero-apk-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.hero-apk-links a {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.hero-apk-links a:hover {
+  text-decoration: underline;
+}
+
 .hero-visual {
   display: flex;
   justify-content: center;
@@ -410,7 +429,7 @@ html[data-theme="light"] .img-dark { display: none; }
   color: var(--text-muted);
 }
 
-/* Core Features 2x2 */
+/* Core Features Grid */
 .feature-grid {
   display: grid;
   grid-template-columns: 1fr;
@@ -421,10 +440,10 @@ html[data-theme="light"] .img-dark { display: none; }
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
-  padding: 20px;
+  padding: 18px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
 }
 
 .card-icon {
@@ -439,8 +458,8 @@ html[data-theme="light"] .img-dark { display: none; }
   font-size: 1.15rem;
 }
 
-.feature-card h3 { font-size: 1.06rem; }
-.feature-card p { font-size: 0.9rem; }
+.feature-card h3 { font-size: 1rem; }
+.feature-card p { font-size: 0.88rem; }
 
 /* CTA & Footer */
 .cta-section { padding: 36px 0 46px; }
@@ -545,7 +564,7 @@ html[data-theme="light"] .img-dark { display: none; }
 
   .feature-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 18px;
+    gap: 16px;
   }
 
   .cta-box {
@@ -559,6 +578,13 @@ html[data-theme="light"] .img-dark { display: none; }
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
+  }
+}
+
+@media (min-width: 1024px) {
+  .feature-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
   }
 }
 
