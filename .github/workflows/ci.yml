@@ -51,9 +51,9 @@ jobs:
       - name: Run Dart unit & widget tests
         run: flutter test
 
+      - name: Bootstrap Gradle wrapper & verify Android debug APK build
+        run: flutter build apk --debug
+
       - name: Run Android Kotlin unit tests
         working-directory: android
-        run: ./gradlew testDebugUnitTest --no-daemon
-
-      - name: Verify Android debug APK build
-        run: flutter build apk --debug
+        run: chmod +x gradlew && ./gradlew testDebugUnitTest --no-daemon

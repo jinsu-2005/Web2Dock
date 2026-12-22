@@ -43,9 +43,12 @@ jobs:
           flutter analyze --fatal-infos
           flutter test
 
-      - name: Run Kotlin unit tests
-        working-directory: android
-        run: ./gradlew testDebugUnitTest --no-daemon
+      - name: Bootstrap Gradle wrapper & run Kotlin unit tests
+        run: |
+          flutter build apk --config-only
+          cd android
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest --no-daemon
 
       - name: Build split-per-ABI & universal release APKs
         run: |
