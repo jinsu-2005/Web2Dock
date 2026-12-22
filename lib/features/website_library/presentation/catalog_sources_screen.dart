@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../../core/app_links.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../platform/system_channel.dart';
 import '../../settings/presentation/app_settings_provider.dart';
@@ -181,72 +182,95 @@ class _CatalogSourcesScreenState extends ConsumerState<CatalogSourcesScreen> {
     }
   }
 
-  Future<void> _showHostGuideSheet() async {
+  Future<void> _showAddCatalogGuideSheet() async {
     final scheme = Theme.of(context).colorScheme;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      showDragHandle: true,
       useSafeArea: true,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+      builder: (ctx) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Host a Separate Catalog',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'Keep catalogs modular and independent from the Web2Dock app:',
-              style: TextStyle(fontSize: 13.5, color: scheme.onSurfaceVariant),
+              'How to Add a Catalog',
+              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 14),
+            Text(
+              'OPTION 1 · ONE-TAP (EASIEST)',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.9,
+                color: scheme.primary,
+              ),
+            ),
+            const SizedBox(height: 10),
             const _GuideStep(
               num: '1',
-              title: 'Export the v2 template JSON',
-              detail: 'Edit categories, apps, mirrors, and optional scheduleUrl.',
+              title: 'Open the Web2Dock Catalog website',
+              detail: 'jinsu-2005.github.io/web2dock-catalog',
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             const _GuideStep(
               num: '2',
-              title: 'Upload to GitHub, Gist, or any static host',
-              detail: 'Standard GitHub file URLs auto-convert to raw JSON.',
+              title: 'Tap "Add to App" on the page',
+              detail: 'Web2Dock opens automatically with the catalog ready.',
+            ),
+            const SizedBox(height: 8),
+            const _GuideStep(
+              num: '3',
+              title: 'Tap "Add Catalog" — done!',
+              detail: 'All sites appear right inside your Catalog.',
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'OPTION 2 · COPY & PASTE URL',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.9,
+                color: scheme.primary,
+              ),
             ),
             const SizedBox(height: 10),
             const _GuideStep(
-              num: '3',
-              title: 'Share a one-tap install link',
-              detail: 'web2dock://catalog?url=<encoded-json-url>',
+              num: '1',
+              title: 'Copy any catalog JSON link',
+              detail: 'Copy the feed URL from the website or any GitHub/Gist repo.',
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 8),
+            const _GuideStep(
+              num: '2',
+              title: 'Tap "Add URL" and paste it here',
+              detail: 'Tap Preview & Add, then confirm — catalog added!',
+            ),
+            const SizedBox(height: 20),
             Row(
               children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () async {
-                      await Clipboard.setData(
-                        ClipboardData(text: CatalogRepository.buildTemplateJson()),
-                      );
-                      if (ctx.mounted) Navigator.pop(ctx);
-                      if (mounted) {
-                        showAppToast(context, 'Copied template JSON.');
-                      }
-                    },
-                    icon: const Icon(Icons.copy_rounded, size: 17),
-                    label: const Text('Copy JSON'),
-                  ),
-                ),
-                const SizedBox(width: 10),
                 Expanded(
                   child: FilledButton.icon(
                     onPressed: () {
                       Navigator.pop(ctx);
-                      _exportTemplate();
+                      SystemChannel.openUrl(AppLinks.catalogDirectory);
                     },
-                    icon: const Icon(Icons.share_rounded, size: 17),
-                    label: const Text('Export File'),
+                    icon: const Icon(Icons.public_rounded, size: 17),
+                    label: const Text('Open Website'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _showAddUrlDialog();
+                    },
+                    icon: const Icon(Icons.link_rounded, size: 17),
+                    label: const Text('Add URL'),
                   ),
                 ),
               ],
@@ -320,9 +344,9 @@ class _CatalogSourcesScreenState extends ConsumerState<CatalogSourcesScreen> {
                   : const Icon(Icons.sync_rounded),
             ),
           IconButton(
-            tooltip: 'Host your own catalog',
+            tooltip: 'How to add a catalog',
             icon: const Icon(Icons.help_outline_rounded),
-            onPressed: _showHostGuideSheet,
+            onPressed: _showAddCatalogGuideSheet,
           ),
         ],
       ),
@@ -448,11 +472,18 @@ class _CatalogSourcesScreenState extends ConsumerState<CatalogSourcesScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Subscribe to any standalone JSON feed URL, import a local .json file, or open a web2dock://catalog?url=... link.',
+                      'Visit the Web2Dock Catalog website and tap "Add to App", or paste any catalog JSON URL.',
                       style: TextStyle(
                         fontSize: 13,
                         color: scheme.onSurfaceVariant,
                       ),
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton.tonalIcon(
+                      onPressed: () =>
+                          SystemChannel.openUrl(AppLinks.catalogDirectory),
+                      icon: const Icon(Icons.explore_outlined, size: 17),
+                      label: const Text('Browse Catalog Website'),
                     ),
                   ],
                 ),

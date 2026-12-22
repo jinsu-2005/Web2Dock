@@ -785,8 +785,8 @@ class _AdvancedSettingsScreenState
             ],
           ),
 
-          // ── Feeds & Backup ────────────────────────────────────────────────
-          const _Section('Data & Backup'),
+          // ── Catalog ───────────────────────────────────────────────────────
+          const _Section('Catalog'),
           _SettingsGroup(
             children: [
               _ActionRow(
@@ -794,8 +794,8 @@ class _AdvancedSettingsScreenState
                 badgeColor: const Color(0xFFF59E0B),
                 title: 'Catalog Sources',
                 caption: settings.catalogSources.isEmpty
-                    ? 'Add external JSON catalogs & feeds'
-                    : '${settings.catalogSources.where((s) => s.enabled).length} of ${settings.catalogSources.length} external active',
+                    ? 'Add or manage site catalogs'
+                    : '${settings.catalogSources.where((s) => s.enabled).length} of ${settings.catalogSources.length} active',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => const CatalogSourcesScreen(),
@@ -803,6 +803,20 @@ class _AdvancedSettingsScreenState
                 ),
               ),
               const _GroupDivider(),
+              _ActionRow(
+                icon: Icons.explore_outlined,
+                badgeColor: const Color(0xFFA855F7),
+                title: 'Browse Catalog Directory',
+                caption: 'jinsu-2005.github.io/web2dock-catalog',
+                onTap: () => SystemChannel.openUrl(AppLinks.catalogDirectory),
+              ),
+            ],
+          ),
+
+          // ── Data & Backup ─────────────────────────────────────────────────
+          const _Section('Data & Backup'),
+          _SettingsGroup(
+            children: [
               _ActionRow(
                 icon: Icons.upload_file_rounded,
                 badgeColor: const Color(0xFF6366F1),
