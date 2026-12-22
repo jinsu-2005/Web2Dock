@@ -1,50 +1,29 @@
 # Changelog
 
-All notable changes to **Web2Dock** (formerly WebFuseX) are documented in this file.
-
-## [2.0.0] - 2026-12-22
-
-Complete architectural rebuild, security hardening, and open-source rebrand to **Web2Dock** under **GNU GPL-3.0**.
-
-### Rebranding & Repository Hygiene
-- Rebranded application to **Web2Dock** (`io.github.jinsu2005.web2dock`, `web2dock://app/<id>`).
-- Added official GNU GPL-3.0 `LICENSE` file.
-- Removed 166 third-party vendored files (`NativeAlphaForAndroid-1.5.2/`), a 52.6 MB tracked debug APK, stale IDE files, and 34 unused packages/codegen dependencies.
-- Enabled R8 code shrinking, resource shrinking, and scoped ProGuard rules for release builds.
-- Added automatic data migration from legacy `WebFuseX` / `StreamNest` `SharedPreferences` keys.
-
-### Web2Dock Shield v2 (Ad & Tracker Blocking)
-- Replaced lock-heavy filter matching with a lock-free `AtomicReference<CompiledRuleSet>` engine in Kotlin.
-- Added full ABP/uBO modifier support: `$third-party`, `$~third-party`, `$domain=`, resource types (`$script`, `$image`, `$subdocument`, etc.), `$important`, `$badfilter`, wildcards (`*`), and separators (`^`).
-- Added sanitized per-domain cosmetic CSS element hiding.
-- Added real-time **Blocked Requests Log** and 1-tap global/per-app host whitelisting.
-- Fixed broken filter list URLs with primary CDN mirrors, fallbacks, conditional `ETag` caching, and `trackerBlockingEnabled` filtering.
-
-### WebView Engine, Security & Compatibility
-- Fixed `ProfileManager` true per-app cookie/storage isolation and eliminated main-thread `clearAllData` crashes.
-- Fixed WebView instance destruction when toggling live settings (now updated dynamically via `updateSettings`).
-- Fixed OAuth/SSO popup leaks with managed in-app modal WebView dialogs.
-- Added full HTML5 file upload (`onShowFileChooser`), authenticated & `blob:` downloads, custom error/SSL pages, and JS dialog support (`alert`/`confirm`/`prompt`).
-- Hardened `intent://` URI handling against Intent Redirection (stripped component/selector/URI grants, blocked self-package targeting, added `browser_fallback_url` support).
-- Derived clean mobile/desktop Chrome User-Agents dynamically from installed WebView version.
-- Added **HTTPS-Only Mode** with automatic HTTP fallback and per-app exception support.
-- Added runtime Android permission handling (`CAMERA`, `RECORD_AUDIO`, `LOCATION`) and removed unused `WAKE_LOCK` permission.
-- Improved Picture-in-Picture (`PiP`) and background audio lifecycle handling.
-
-### Catalog, UI/UX & New Features
-- Migrated hardcoded catalog to maintainable JSON (`assets/catalog/default_catalog.json`), pruned dead/broken/403/404/451 sites, updated redirected domains, and added on-demand throttled health checking + mirror failover.
-- Added **Custom Catalog JSON Feed** subscriptions.
-- Added **Biometric App Lock** (`androidx.biometric:biometric`) for locking individual WebApps.
-- Added **Find in Page** and global/per-app **Text Zoom (`70%–160%`)**.
-- Added **JSON Backup & Restore** for apps, folders, categories, settings, and site permissions.
-- Redesigned all screens in adaptive **Material 3 Light & Dark themes** with unified installed + catalog search, fixed ID-based category filtering & manager, consistent `AppIconAvatar` support for custom gallery icons, and fixed catalog preview & shortcut pinning.
-
-### Testing & CI
-- Added Kotlin JUnit tests for `ShieldRuleEngine` and `UrlPolicy`.
-- Added Dart unit and widget tests for backup serialization, settings/permissions migration, library state management, catalog integrity, and core screens.
-- Added GitHub Actions CI workflow running `flutter analyze`, `flutter test`, Kotlin unit tests, and Android build verification.
+All notable changes to **Web2Dock** are documented here so GitHub Releases stay short and easy to download from mobile.
 
 ---
 
-## [1.0.4] - 2026-06-29
-- Legacy WebFuseX release with initial Flutter + Android WebView prototype, basic filter lists, and hardcoded catalog.
+## [2.0.0] - 2026-12-22
+
+Complete rebrand and architectural rebuild from **WebFuseX** to **Web2Dock** under **GNU GPL-3.0**.
+
+### Added
+- **Control Handle 2.0:** 7 shapes (`Pill`, `Edge Tab`, `Orb`, `Bar`, `Capsule`, `Squircle`, `Halo Ring`), 4 visual effects (`Glass`, `Glow`, `Solid`, `Minimal`), custom handle colors, live drag-to-dock on any screen edge, Auto-Fade Idle, configurable Long-Press actions (`Back`, `Reload`, `PiP`, `Shield`, `Library`), and smart top/bottom toolbar docking.
+- **Custom Expanded Panel Colors:** Style the session control drawer in `Theme`, `OLED Black (#000000)`, `Dark Blue (#0A1628)`, `Royal Navy`, `Carbon`, `Deep Violet`, `Forest`, `Burgundy`, `Site Color`, or any custom RGB/Hex color with automatic contrast adaptation.
+- **Web2Dock Shield (Kotlin Engine):** Lock-free `AtomicReference` ABP/uBO filter engine supporting **395,000+ rules** (EasyList, EasyPrivacy, uBlock filters, Peter Lowe, Fanboy Annoyances, and custom lists), cosmetic CSS hiding, cross-site redirect-ad and popunder defense, live Blocked Requests log, and 1-tap host whitelisting.
+- **Smart HD Icon Discovery (`FaviconResolver`):** Automatically parses `<link rel="apple-touch-icon">`, `<link rel="icon">`, and Web App Manifest PNGs when standard favicon proxies return 404, caching icons locally for both cards and Android launcher shortcuts.
+- **Modular External Catalog Ecosystem:** Ships 100% clean with zero pre-bundled clutter. Connect remote JSON catalogs (auto-converting GitHub/Gist URLs with GitHub Contents API → jsDelivr CDN → raw GitHub failover), import local `.json` files via Android Scoped Storage, or open one-tap `web2dock://catalog?url=...` links.
+- **Minimalist Catalog Grid & Dedicated Settings Catalog Section:** Clean icon-first Catalog Grid cards with 1-tap `+` add badges, long-press quick actions, dedicated `Catalog` section in Settings, and step-by-step Catalog help guide.
+- **Privacy-First Permissions:** Camera, Microphone, and Location stay **off by default** with zero upfront OS nagging; Android only prompts if enabled and a website actually requests access.
+- **Per-App Sandboxing & Security:** AndroidX WebKit `ProfileStore` cookie/storage isolation, True Incognito auto-wipe, native `BiometricPrompt` lock, HTTPS-Only auto-upgrade, hardened `intent://` link sanitization, and Device & Per-Site permission controls.
+- **Video-Focused PiP, Updates & Local Backups:** Active HTML5 video Picture-in-Picture, optional background audio, GitHub Releases auto-update check, and complete offline JSON Backup & Restore.
+- **Official Website:** Live mobile-first landing page at https://jinsu-2005.github.io/Web2Dock/.
+
+### Fixed
+- Resolved Flutter assertion crashes when opening context dialogs (`_dependents.isEmpty`), catalog grid bottom overflows, Indian ISP `raw.githubusercontent.com` feed timeouts, redirect-ad leaks, and double-framed adaptive shortcut icons.
+
+---
+
+## [1.0.4] - Legacy Archive (WebFuseX)
+- Initial legacy release published under the former **WebFuseX** name (tag `v1.0.3`). Superseded by **Web2Dock v2.0.0**.

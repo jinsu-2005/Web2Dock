@@ -1,4 +1,4 @@
-name: Build & Publish Android Release APKs
+name: Release Android APKs
 
 on:
   push:
@@ -7,11 +7,15 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v2.0.0)'
+        description: 'Release tag (e.g. v2.0.1)'
         required: true
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build-and-release:
@@ -33,7 +37,7 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Install dependencies & verify
+      - name: Verify code & tests
         run: |
           flutter pub get
           flutter analyze --fatal-infos
@@ -43,13 +47,12 @@ jobs:
         working-directory: android
         run: ./gradlew testDebugUnitTest --no-daemon
 
-      - name: Build split-per-ABI release APKs
-        run: flutter build apk --release --split-per-abi
+      - name: Build split-per-ABI & universal release APKs
+        run: |
+          flutter build apk --release --split-per-abi
+          flutter build apk --release
 
-      - name: Build universal release APK
-        run: flutter build apk --release
-
-      - name: Package artifacts & SHA-256 checksums
+      - name: Package APKs & SHA-256 checksums
         env:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
@@ -57,15 +60,26 @@ jobs:
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "release_assets/Web2Dock-${RELEASE_TAG}-arm64-v8a.apk"
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "release_assets/Web2Dock-${RELEASE_TAG}-armeabi-v7a.apk"
           cp build/app/outputs/flutter-apk/app-release.apk "release_assets/Web2Dock-${RELEASE_TAG}-universal.apk"
+          # Stable direct-download filenames for 1-click links on the website
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "release_assets/Web2Dock-arm64-v8a.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "release_assets/Web2Dock-universal.apk"
           (cd release_assets && sha256sum *.apk > SHA256SUMS.txt)
           ls -lh release_assets
 
-      - name: Publish GitHub Release
+      - name: Publish concise GitHub Release
         uses: softprops/action-gh-release@v2
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           name: Web2Dock ${{ inputs.tag || github.ref_name }}
-          generate_release_notes: true
+          body: |
+            **Web2Dock ${{ inputs.tag || github.ref_name }}** for Android 8.0+ (GNU GPL-3.0).
+
+            - **Recommended:** `Web2Dock-arm64-v8a.apk` (64-bit Android)
+            - **All devices:** `Web2Dock-universal.apk`
+
+            [Full Changelog](https://github.com/jinsu-2005/Web2Dock/blob/main/CHANGELOG.md) · [Official Website](https://jinsu-2005.github.io/Web2Dock/) · [Catalog Directory](https://jinsu-2005.github.io/web2dock-catalog/#top)
           files: |
             release_assets/*.apk
             release_assets/SHA256SUMS.txt

@@ -2,13 +2,24 @@ name: Web2Dock CI
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
   pull_request:
-    branches: [ main, master ]
+    branches: [ main ]
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   analyze-and-test:
-    name: Flutter Analyze, Dart Tests & Kotlin Unit Tests
+    name: Analyze, Test & Verify Android Build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,6 +36,11 @@ jobs:
           flutter-version: '3.38.5'
           channel: stable
           cache: true
+
+      - name: Validate JSON catalog assets
+        run: |
+          python3 -m json.tool assets/catalog/default_catalog.json > /dev/null
+          python3 -m json.tool docs/catalog_template.json > /dev/null
 
       - name: Install dependencies
         run: flutter pub get

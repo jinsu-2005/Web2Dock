@@ -11,7 +11,7 @@
 [![Latest Release](https://img.shields.io/github/v/release/jinsu-2005/Web2Dock?style=for-the-badge&color=22C55E)](https://github.com/jinsu-2005/Web2Dock/releases/latest)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-3B82F6?style=for-the-badge)](LICENSE)
 
-[Official Website](https://jinsu-2005.github.io/Web2Dock/) · [Download APK](https://github.com/jinsu-2005/Web2Dock/releases/latest) · [Web2Dock Catalog Directory](https://jinsu-2005.github.io/web2dock-catalog/#top) · [Catalog v2 Spec](docs/CATALOG_SPEC.md)
+[Official Website](https://jinsu-2005.github.io/Web2Dock/) · [Direct APK Download](https://github.com/jinsu-2005/Web2Dock/releases/latest/download/Web2Dock-arm64-v8a.apk) · [Web2Dock Catalog Directory](https://jinsu-2005.github.io/web2dock-catalog/#top) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -55,15 +55,15 @@
 
 ---
 
-## Download
+## Direct Download
 
-Get the latest Android APK from **[GitHub Releases](https://github.com/jinsu-2005/Web2Dock/releases/latest)**:
+1-click direct APK downloads (or browse [all releases](https://github.com/jinsu-2005/Web2Dock/releases) and the [full changelog](CHANGELOG.md)):
 
-| APK | Best For |
+| Direct Download | Best For |
 | --- | --- |
-| `Web2Dock-v2.0.0-arm64-v8a.apk` | Modern 64-bit Android phones (recommended, smallest) |
-| `Web2Dock-v2.0.0-armeabi-v7a.apk` | Older 32-bit ARM Android phones |
-| `Web2Dock-v2.0.0-universal.apk` | Any Android 8.0+ (API 26+) device |
+| **[Web2Dock-arm64-v8a.apk](https://github.com/jinsu-2005/Web2Dock/releases/latest/download/Web2Dock-arm64-v8a.apk)** | Modern 64-bit Android phones (**recommended**, smallest) |
+| **[Web2Dock-universal.apk](https://github.com/jinsu-2005/Web2Dock/releases/latest/download/Web2Dock-universal.apk)** | Any Android 8.0+ (API 26+) device |
+| **[SHA256SUMS.txt](https://github.com/jinsu-2005/Web2Dock/releases/latest/download/SHA256SUMS.txt)** | Verify APK integrity |
 
 ---
 
@@ -81,6 +81,17 @@ flutter build apk --release --split-per-abi
 
 ---
 
+## Contributing & Security
+
+- **Contributions:** PRs, bug reports, and feature ideas are welcome — read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md).
+- **Catalog Entries:** Community site listings live in [jinsu-2005/web2dock-catalog](https://github.com/jinsu-2005/web2dock-catalog) (see [Catalog v2 Spec](docs/CATALOG_SPEC.md)).
+- **Security:** Report vulnerabilities privately following [SECURITY.md](SECURITY.md).
+- **Changelog:** Full release history is kept in [CHANGELOG.md](CHANGELOG.md) so GitHub Releases stay compact.
+
+---
+
 ## License
 
-Open-source under **GNU GPL-3.0**. Built by [Jinsu J](https://github.com/jinsu-2005). See [LICENSE](LICENSE).
+Copyright (C) 2025–2026 [Jinsu J](https://github.com/jinsu-2005).
+
+Web2Dock is free, open-source software licensed under the **GNU General Public License v3.0 (GPL-3.0)** or any later version. See [LICENSE](LICENSE) for full terms.
