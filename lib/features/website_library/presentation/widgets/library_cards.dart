@@ -185,6 +185,18 @@ class CatalogAppCard extends StatelessWidget {
     final host = Uri.tryParse(item.metadata.resolvedUrl)?.host.replaceFirst('www.', '') ??
         item.metadata.resolvedUrl;
 
+    final hasScheduleAction =
+        item.config.scheduleUrl != null && onOpenSchedule != null;
+    final visibleBadges = item.config.badges
+        .where(
+          (b) =>
+              !hasScheduleAction ||
+              (b.trim().toLowerCase() != 'schedule' &&
+                  b.trim().toLowerCase() != 'schedules'),
+        )
+        .take(3)
+        .toList();
+
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
@@ -229,18 +241,14 @@ class CatalogAppCard extends StatelessWidget {
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
-                    if (item.config.badges.isNotEmpty ||
-                        (item.config.scheduleUrl != null &&
-                            onOpenSchedule != null) ||
-                        item.config.isFromExternalFeed) ...[
+                    if (visibleBadges.isNotEmpty || hasScheduleAction) ...[
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 6,
                         runSpacing: 4,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          if (item.config.scheduleUrl != null &&
-                              onOpenSchedule != null)
+                          if (hasScheduleAction)
                             InkWell(
                               borderRadius: BorderRadius.circular(6),
                               onTap: onOpenSchedule,
@@ -274,26 +282,7 @@ class CatalogAppCard extends StatelessWidget {
                                 ),
                               ),
                             ),
-                          if (item.config.isFromExternalFeed)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: scheme.tertiaryContainer,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                'External',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: scheme.onTertiaryContainer,
-                                ),
-                              ),
-                            ),
-                          for (final badge in item.config.badges.take(3))
+                          for (final badge in visibleBadges)
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                               decoration: BoxDecoration(

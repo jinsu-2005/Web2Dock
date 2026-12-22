@@ -139,7 +139,8 @@ object ShortcutHandler {
 
     /**
      * Produces a 216x216 adaptive icon bitmap where the artwork is centered within Android's
-     * safe zone (or full-bleed for user-cropped icons) on a solid tone-matched backdrop.
+     * safe zone (or full-bleed for user-cropped icons) on a smart tone-matched backdrop
+     * so favicons never get double-framed inside a clashing dark box.
      */
     private fun toAdaptiveBitmap(src: Bitmap, fallbackBg: Int, fillFullBleed: Boolean): Bitmap {
         val size = 216
@@ -147,14 +148,52 @@ object ShortcutHandler {
         val canvas = Canvas(output)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-        // Fill bleed area with subtle dark or theme surface so edges never show raw transparency
-        val backdrop = if (fillFullBleed) fallbackBg else Color.parseColor("#0F172A")
+        val backdrop = if (fillFullBleed) fallbackBg else pickIconBackdrop(src)
         canvas.drawColor(backdrop)
 
-        val inset = if (fillFullBleed) 0f else size * 0.22f
+        val inset = if (fillFullBleed) 0f else size * 0.18f
         val dst = RectF(inset, inset, size - inset, size - inset)
         canvas.drawBitmap(src, null, dst, paint)
         return output
+    }
+
+    private fun pickIconBackdrop(src: Bitmap): Int {
+        val w = src.width
+        val h = src.height
+        if (w <= 0 || h <= 0) return Color.WHITE
+
+        // Check corner pixels: if the favicon has an opaque background, extend its color seamlessly
+        val corners = intArrayOf(
+            src.getPixel(0, 0),
+            src.getPixel(w - 1, 0),
+            src.getPixel(0, h - 1),
+            src.getPixel(w - 1, h - 1)
+        )
+        val opaqueCorners = corners.filter { Color.alpha(it) >= 240 }
+        if (opaqueCorners.size >= 3) {
+            return opaqueCorners.first()
+        }
+
+        // Transparent favicon: pick white for colorful/dark glyphs, dark slate for near-white glyphs
+        var lumSum = 0.0
+        var count = 0
+        val stepX = (w / 6).coerceAtLeast(1)
+        val stepY = (h / 6).coerceAtLeast(1)
+        var y = 0
+        while (y < h) {
+            var x = 0
+            while (x < w) {
+                val px = src.getPixel(x, y)
+                if (Color.alpha(px) > 128) {
+                    lumSum += ColorUtils.calculateLuminance(px)
+                    count++
+                }
+                x += stepX
+            }
+            y += stepY
+        }
+        val avgLum = if (count > 0) lumSum / count else 0.5
+        return if (avgLum > 0.78) Color.parseColor("#0F172A") else Color.WHITE
     }
 
     private fun generateAdaptiveLetterIcon(appName: String, bgColor: Int): Bitmap {

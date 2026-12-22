@@ -210,17 +210,27 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
         ? _selectedSourceId
         : '';
 
-    // Combine user categories + any extra categories provided by external catalog feeds
+    // Show only categories that currently contain at least 1 installed app or catalog item
+    // (or are actively selected) so stale empty categories don't clutter the chip bar.
+    final activeCategoryIds = <String>{
+      for (final app in libState.apps)
+        if (app.category.isNotEmpty) app.category,
+      for (final item in availableCatalog)
+        if (item.config.categoryId.isNotEmpty) item.config.categoryId,
+      if (_selectedCategoryId.isNotEmpty) _selectedCategoryId,
+    };
+
     final filterChips = <({String id, String label})>[];
     final seenChipIds = <String>{};
-    for (final cat in libState.sortedCategories) {
-      if (seenChipIds.add(cat.id)) {
-        filterChips.add((id: cat.id, label: cat.name));
+    // Catalog categories first in their defined order, then user categories with apps
+    for (final cat in catalogState.categories) {
+      if (activeCategoryIds.contains(cat.id) && seenChipIds.add(cat.id)) {
+        filterChips.add((id: cat.id, label: cat.title));
       }
     }
-    for (final cat in catalogState.categories) {
-      if (seenChipIds.add(cat.id)) {
-        filterChips.add((id: cat.id, label: cat.title));
+    for (final cat in libState.sortedCategories) {
+      if (activeCategoryIds.contains(cat.id) && seenChipIds.add(cat.id)) {
+        filterChips.add((id: cat.id, label: cat.name));
       }
     }
 
