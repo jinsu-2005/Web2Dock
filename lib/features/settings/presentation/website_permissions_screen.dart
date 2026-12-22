@@ -112,7 +112,7 @@ class _WebsitePermissionsScreenState
     return Scaffold(
       appBar: AppBar(
         title: const Text(
-          'Site Permissions',
+          'Permissions',
           style: TextStyle(fontWeight: FontWeight.w700),
         ),
         actions: const [

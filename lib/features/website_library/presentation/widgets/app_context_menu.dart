@@ -12,13 +12,71 @@ import '../../../website_app/presentation/app_settings_sheet.dart';
 import '../../../website_app/presentation/web_app_provider.dart';
 import '../../../website_onboarding/presentation/edit_website_screen.dart';
 
+/// Typed actions returned by [AppContextMenuSheet] so dialogs, routes, and
+/// nested sheets always run on the caller's live BuildContext after the menu
+/// finishes popping (preventing `_dependents.isEmpty` assertion errors).
+enum AppMenuAction {
+  launch,
+  settings,
+  customize,
+  pinShortcut,
+  moveToFolder,
+  setCategory,
+  share,
+  uninstall,
+}
+
 /// Long-press / overflow action sheet for an installed WebApp.
 class AppContextMenuSheet extends ConsumerWidget {
   final WebApp app;
 
   const AppContextMenuSheet({super.key, required this.app});
 
-  Future<void> _pinShortcut(BuildContext context, WidgetRef ref, WebApp target) async {
+  /// Executes a selected [AppMenuAction] safely using the caller's live [hostContext].
+  static Future<void> handleAction(
+    BuildContext hostContext,
+    WidgetRef ref,
+    WebApp app,
+    AppMenuAction action,
+  ) async {
+    if (!hostContext.mounted) return;
+    final latest =
+        ref.read(webAppNotifierProvider).apps.where((a) => a.id == app.id).firstOrNull ??
+            app;
+
+    switch (action) {
+      case AppMenuAction.launch:
+        hostContext.push('/session/${latest.id}');
+      case AppMenuAction.settings:
+        _openAppSettings(hostContext, ref, latest);
+      case AppMenuAction.customize:
+        await Navigator.of(hostContext).push(
+          MaterialPageRoute(builder: (_) => EditWebsiteScreen(app: latest)),
+        );
+      case AppMenuAction.pinShortcut:
+        await _pinShortcut(hostContext, ref, latest);
+      case AppMenuAction.moveToFolder:
+        await _showMoveToFolderDialog(hostContext, ref, latest);
+      case AppMenuAction.setCategory:
+        await _showSetCategoryDialog(hostContext, ref, latest);
+      case AppMenuAction.share:
+        await SharePlus.instance.share(
+          ShareParams(
+            uri: Uri.tryParse(latest.url),
+            text: latest.url,
+            subject: latest.effectiveDisplayName,
+          ),
+        );
+      case AppMenuAction.uninstall:
+        await _confirmUninstall(hostContext, ref, latest);
+    }
+  }
+
+  static Future<void> _pinShortcut(
+    BuildContext context,
+    WidgetRef ref,
+    WebApp target,
+  ) async {
     final status = await ShortcutChannel.pinShortcut(
       appId: target.id,
       appName: target.effectiveCardName,
@@ -28,7 +86,9 @@ class AppContextMenuSheet extends ConsumerWidget {
     );
     if (!context.mounted) return;
     if (status == 'SUCCESS') {
-      await ref.read(webAppNotifierProvider.notifier).markShortcutInstalled(target.id);
+      await ref
+          .read(webAppNotifierProvider.notifier)
+          .markShortcutInstalled(target.id);
       if (context.mounted) {
         showAppToast(context, 'Pinned ${target.effectiveCardName}.');
       }
@@ -37,7 +97,11 @@ class AppContextMenuSheet extends ConsumerWidget {
     }
   }
 
-  Future<void> _showMoveToFolderDialog(BuildContext context, WidgetRef ref, WebApp target) async {
+  static Future<void> _showMoveToFolderDialog(
+    BuildContext context,
+    WidgetRef ref,
+    WebApp target,
+  ) async {
     final folders = ref.read(webAppNotifierProvider).sortedFolders;
     final selected = await showDialog<String>(
       context: context,
@@ -68,11 +132,17 @@ class AppContextMenuSheet extends ConsumerWidget {
       ),
     );
     if (selected != null) {
-      await ref.read(webAppNotifierProvider.notifier).moveAppToFolder(target.id, selected);
+      await ref
+          .read(webAppNotifierProvider.notifier)
+          .moveAppToFolder(target.id, selected);
     }
   }
 
-  Future<void> _showSetCategoryDialog(BuildContext context, WidgetRef ref, WebApp target) async {
+  static Future<void> _showSetCategoryDialog(
+    BuildContext context,
+    WidgetRef ref,
+    WebApp target,
+  ) async {
     final categories = ref.read(webAppNotifierProvider).sortedCategories;
     final selected = await showDialog<String>(
       context: context,
@@ -103,11 +173,17 @@ class AppContextMenuSheet extends ConsumerWidget {
       ),
     );
     if (selected != null) {
-      await ref.read(webAppNotifierProvider.notifier).setCategory(target.id, selected);
+      await ref
+          .read(webAppNotifierProvider.notifier)
+          .setCategory(target.id, selected);
     }
   }
 
-  Future<void> _confirmUninstall(BuildContext context, WidgetRef ref, WebApp target) async {
+  static Future<void> _confirmUninstall(
+    BuildContext context,
+    WidgetRef ref,
+    WebApp target,
+  ) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -132,11 +208,15 @@ class AppContextMenuSheet extends ConsumerWidget {
     }
   }
 
-  void _openAppSettings(BuildContext context, WidgetRef ref, WebApp target) {
-    final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
+  static void _openAppSettings(
+    BuildContext hostContext,
+    WidgetRef ref,
+    WebApp target,
+  ) {
+    final navigator = Navigator.of(hostContext);
+    final messenger = ScaffoldMessenger.of(hostContext);
     showModalBottomSheet<void>(
-      context: context,
+      context: hostContext,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (sheetCtx) => AppSettingsSheet(
@@ -152,7 +232,8 @@ class AppContextMenuSheet extends ConsumerWidget {
         },
         onPinShortcut: () async {
           Navigator.pop(sheetCtx);
-          await _pinShortcut(context, ref, target);
+          if (!hostContext.mounted) return;
+          await _pinShortcut(hostContext, ref, target);
         },
         onClearData: () async {
           Navigator.pop(sheetCtx);
@@ -166,7 +247,8 @@ class AppContextMenuSheet extends ConsumerWidget {
         },
         onUninstall: () async {
           Navigator.pop(sheetCtx);
-          await _confirmUninstall(context, ref, target);
+          if (!hostContext.mounted) return;
+          await _confirmUninstall(hostContext, ref, target);
         },
       ),
     );
@@ -175,7 +257,8 @@ class AppContextMenuSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final latest =
-        ref.watch(webAppNotifierProvider).apps.where((a) => a.id == app.id).firstOrNull ?? app;
+        ref.watch(webAppNotifierProvider).apps.where((a) => a.id == app.id).firstOrNull ??
+            app;
     final scheme = Theme.of(context).colorScheme;
     final themeColor = parseHexColor(latest.themeColorHex);
 
@@ -216,11 +299,16 @@ class AppContextMenuSheet extends ConsumerWidget {
               trailing: IconButton(
                 tooltip: latest.isFavorite ? 'Remove favorite' : 'Add favorite',
                 icon: Icon(
-                  latest.isFavorite ? Icons.star_rounded : Icons.star_border_rounded,
-                  color: latest.isFavorite ? Colors.amber : scheme.onSurfaceVariant,
+                  latest.isFavorite
+                      ? Icons.star_rounded
+                      : Icons.star_border_rounded,
+                  color:
+                      latest.isFavorite ? Colors.amber : scheme.onSurfaceVariant,
                 ),
                 onPressed: () {
-                  ref.read(webAppNotifierProvider.notifier).toggleFavorite(latest.id);
+                  ref
+                      .read(webAppNotifierProvider.notifier)
+                      .toggleFavorite(latest.id);
                 },
               ),
             ),
@@ -228,75 +316,46 @@ class AppContextMenuSheet extends ConsumerWidget {
             ListTile(
               leading: const Icon(Icons.open_in_new_rounded),
               title: const Text('Launch App'),
-              onTap: () {
-                Navigator.pop(context);
-                context.push('/session/${latest.id}');
-              },
+              onTap: () => Navigator.pop(context, AppMenuAction.launch),
             ),
             ListTile(
               leading: const Icon(Icons.tune_rounded),
               title: const Text('App Settings & Overrides'),
-              onTap: () {
-                Navigator.pop(context);
-                _openAppSettings(context, ref, latest);
-              },
+              onTap: () => Navigator.pop(context, AppMenuAction.settings),
             ),
             ListTile(
               leading: const Icon(Icons.edit_outlined),
               title: const Text('Customize Name, URL & Icon'),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => EditWebsiteScreen(app: latest)),
-                );
-              },
+              onTap: () => Navigator.pop(context, AppMenuAction.customize),
             ),
             ListTile(
               leading: const Icon(Icons.add_to_home_screen_rounded),
               title: const Text('Pin to Home Screen'),
-              onTap: () async {
-                Navigator.pop(context);
-                await _pinShortcut(context, ref, latest);
-              },
+              onTap: () => Navigator.pop(context, AppMenuAction.pinShortcut),
             ),
             ListTile(
               leading: const Icon(Icons.folder_open_rounded),
               title: const Text('Move to Folder'),
-              onTap: () async {
-                Navigator.pop(context);
-                await _showMoveToFolderDialog(context, ref, latest);
-              },
+              onTap: () => Navigator.pop(context, AppMenuAction.moveToFolder),
             ),
             ListTile(
               leading: const Icon(Icons.category_outlined),
               title: const Text('Set Category'),
-              onTap: () async {
-                Navigator.pop(context);
-                await _showSetCategoryDialog(context, ref, latest);
-              },
+              onTap: () => Navigator.pop(context, AppMenuAction.setCategory),
             ),
             ListTile(
               leading: const Icon(Icons.share_rounded),
               title: const Text('Share URL'),
-              onTap: () {
-                Navigator.pop(context);
-                SharePlus.instance.share(
-                  ShareParams(
-                    uri: Uri.tryParse(latest.url),
-                    text: latest.url,
-                    subject: latest.effectiveDisplayName,
-                  ),
-                );
-              },
+              onTap: () => Navigator.pop(context, AppMenuAction.share),
             ),
             const Divider(),
             ListTile(
               leading: Icon(Icons.delete_outline_rounded, color: scheme.error),
-              title: Text('Uninstall App', style: TextStyle(color: scheme.error)),
-              onTap: () async {
-                Navigator.pop(context);
-                await _confirmUninstall(context, ref, latest);
-              },
+              title: Text(
+                'Uninstall App',
+                style: TextStyle(color: scheme.error),
+              ),
+              onTap: () => Navigator.pop(context, AppMenuAction.uninstall),
             ),
           ],
         ),

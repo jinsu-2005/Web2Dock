@@ -156,7 +156,7 @@ class _AdvancedSettingsScreenState
       ),
     );
     var raw = ctrl.text.trim();
-    ctrl.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 300), ctrl.dispose);
     if (action == null) return;
     if (action == 'file') {
       final picked = await SystemChannel.pickJsonFile();
@@ -252,7 +252,7 @@ class _AdvancedSettingsScreenState
       ),
     );
     final customText = customCtrl.text.trim();
-    customCtrl.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 300), customCtrl.dispose);
     if (saved == true) {
       await ref.read(appSettingsProvider.notifier).setUserAgentMode(mode);
       if (mode == UserAgentMode.custom) {
@@ -659,7 +659,8 @@ class _AdvancedSettingsScreenState
               _ActionRow(
                 icon: Icons.manage_accounts_rounded,
                 badgeColor: const Color(0xFF8B5CF6),
-                title: 'Site Permissions',
+                title: 'Permissions',
+                caption: 'Device & per-site access',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => const WebsitePermissionsScreen(),

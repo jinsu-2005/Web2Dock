@@ -119,6 +119,7 @@ class Web2DockEngineView(
     @Volatile private var appOriginHost: String? = null
     @Volatile private var currentPageHost: String? = null
     @Volatile private var currentUrl: String = ""
+    @Volatile private var lastMainPageLoadMs: Long = System.currentTimeMillis()
     private val blockedCount = AtomicInteger(0)
     private val whitelistedHosts = ConcurrentHashMap.newKeySet<String>()
     private val httpExemptHosts = ConcurrentHashMap.newKeySet<String>()
@@ -331,6 +332,7 @@ class Web2DockEngineView(
 
         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
             super.onPageStarted(view, url, favicon)
+            lastMainPageLoadMs = System.currentTimeMillis()
             if (!url.isNullOrBlank()) {
                 currentUrl = url
                 UrlPolicy.extractHost(url)?.let { currentPageHost = it }
@@ -450,14 +452,30 @@ class Web2DockEngineView(
                 return launchExternalUriSafely(url)
             }
             UrlPolicy.UrlSchemeKind.HTTP, UrlPolicy.UrlSchemeKind.HTTPS -> {
-                // Shield navigation check
+                val origin = appOriginHost ?: currentPageHost
+                val isCrossSite = origin != null && !UrlPolicy.isSameSite(url, origin)
+
+                // Shield navigation check (evaluate BOTH DOCUMENT and POPUP rules on cross-site redirects)
                 if (shieldEnabled) {
-                    val decision = ShieldRuleEngine.evaluateRequest(
+                    val primaryType = if (isMainFrame) {
+                        ShieldRuleEngine.ResourceType.DOCUMENT
+                    } else {
+                        ShieldRuleEngine.ResourceType.SUBDOCUMENT
+                    }
+                    var decision = ShieldRuleEngine.evaluateRequest(
                         url = url,
                         pageHost = currentPageHost,
-                        resourceType = if (isMainFrame) ShieldRuleEngine.ResourceType.DOCUMENT else ShieldRuleEngine.ResourceType.SUBDOCUMENT,
+                        resourceType = primaryType,
                         whitelistedHosts = whitelistedHosts
                     )
+                    if (!decision.blocked && isMainFrame && isCrossSite) {
+                        decision = ShieldRuleEngine.evaluateRequest(
+                            url = url,
+                            pageHost = currentPageHost,
+                            resourceType = ShieldRuleEngine.ResourceType.POPUP,
+                            whitelistedHosts = whitelistedHosts
+                        )
+                    }
                     if (decision.blocked) {
                         recordBlocked(url, decision.reason ?: "Blocked redirect", "DOCUMENT")
                         emitToFlutter(
@@ -466,6 +484,28 @@ class Web2DockEngineView(
                                 "url" to url,
                                 "host" to (UrlPolicy.extractHost(url) ?: ""),
                                 "reason" to (decision.reason ?: "Blocked by Shield")
+                            )
+                        )
+                        return true
+                    }
+
+                    // Block automatic (non-gesture) cross-site ad redirects after initial page load
+                    val elapsedSinceLoad = System.currentTimeMillis() - lastMainPageLoadMs
+                    if (popupBlockingEnabled &&
+                        isMainFrame &&
+                        !hasGesture &&
+                        isCrossSite &&
+                        elapsedSinceLoad > 4000L &&
+                        !isHostWhitelisted(url) &&
+                        !isLikelyAuthOrPaymentUrl(url)
+                    ) {
+                        recordBlocked(url, "Blocked auto cross-site redirect", "POPUP")
+                        emitToFlutter(
+                            "onBlockedRedirect",
+                            mapOf(
+                                "url" to url,
+                                "host" to (UrlPolicy.extractHost(url) ?: ""),
+                                "reason" to "Blocked automatic redirect"
                             )
                         )
                         return true
@@ -482,16 +522,12 @@ class Web2DockEngineView(
                 }
 
                 // Open external-domain links in external browser (ONLY when cross-site, never same-site!)
-                if (openLinksExternally && isMainFrame) {
-                    val origin = appOriginHost ?: currentPageHost
-                    val isCrossSite = origin != null && !UrlPolicy.isSameSite(url, origin)
-                    if (isCrossSite) {
-                        if (!hasGesture && shieldEnabled) {
-                            recordBlocked(url, "Blocked background cross-site redirect", "POPUP")
-                            return true
-                        }
-                        return openInCustomTabOrBrowser(url)
+                if (openLinksExternally && isMainFrame && isCrossSite) {
+                    if (!hasGesture && shieldEnabled) {
+                        recordBlocked(url, "Blocked background cross-site redirect", "POPUP")
+                        return true
                     }
+                    return openInCustomTabOrBrowser(url)
                 }
 
                 return false
@@ -818,10 +854,44 @@ class Web2DockEngineView(
         }
     }
 
+    private fun isHostWhitelisted(url: String): Boolean {
+        val host = UrlPolicy.extractHost(url)?.lowercase() ?: return false
+        for (wl in whitelistedHosts) {
+            val clean = wl.trim().lowercase()
+            if (clean.isNotEmpty() && (host == clean || host.endsWith(".$clean"))) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun isLikelyAuthOrPaymentUrl(url: String): Boolean {
+        val host = UrlPolicy.extractHost(url)?.lowercase() ?: return false
+        val lowerUrl = url.lowercase()
+        val authDomains = listOf(
+            "google.com", "googleapis.com", "gstatic.com", "apple.com", "github.com",
+            "microsoftonline.com", "live.com", "discord.com", "facebook.com",
+            "auth0.com", "okta.com", "anilist.co", "myanimelist.net", "simkl.com",
+            "paypal.com", "stripe.com", "razorpay.com", "cloudflare.com",
+            "hcaptcha.com", "recaptcha.net", "challenges.cloudflare.com"
+        )
+        if (authDomains.any { host == it || host.endsWith(".$it") }) return true
+        return host.startsWith("auth.") ||
+            host.startsWith("login.") ||
+            host.startsWith("signin.") ||
+            host.startsWith("sso.") ||
+            host.startsWith("accounts.") ||
+            lowerUrl.contains("/oauth") ||
+            lowerUrl.contains("/login") ||
+            lowerUrl.contains("/signin") ||
+            lowerUrl.contains("/authorize")
+    }
+
     /**
      * Opens a properly managed, leak-free in-app popup WebView dialog.
-     * Supports OAuth flows (window.opener.postMessage) and target="_blank" without
-     * ejecting users to an external browser or leaking WebView instances.
+     * Defers displaying the dialog until the popup's actual target URL passes Shield
+     * and pop-up redirect checks so click-jack ad popups are killed silently without
+     * flashing over the user's screen, while legitimate OAuth/same-site popups work normally.
      */
     private fun openManagedPopupWindow(transport: WebView.WebViewTransport, resultMsg: Message) {
         dismissPopupDialog()
@@ -869,6 +939,101 @@ class Web2DockEngineView(
         }
         dialog.setContentView(container)
 
+        var dialogShown = false
+        var popupKilled = false
+
+        fun destroyChildWebView() {
+            try {
+                childWebView.stopLoading()
+                childWebView.webViewClient = WebViewClient()
+                childWebView.webChromeClient = null
+                (childWebView.parent as? ViewGroup)?.removeView(childWebView)
+                childWebView.destroy()
+            } catch (_: Exception) {}
+        }
+
+        fun killPopupQuietly() {
+            if (popupKilled) return
+            popupKilled = true
+            if (dialogShown) {
+                try {
+                    dialog.dismiss()
+                } catch (_: Exception) {}
+            } else {
+                destroyChildWebView()
+            }
+        }
+
+        fun checkAndMaybeBlockPopupUrl(url: String): Boolean {
+            if (popupKilled) return true
+            if (url.isBlank() || url.equals("about:blank", ignoreCase = true)) return false
+
+            val kind = UrlPolicy.classifyUrl(url)
+            if (kind == UrlPolicy.UrlSchemeKind.BLOCKED) {
+                killPopupQuietly()
+                return true
+            }
+
+            if (shieldEnabled && (kind == UrlPolicy.UrlSchemeKind.HTTP || kind == UrlPolicy.UrlSchemeKind.HTTPS)) {
+                var decision = ShieldRuleEngine.evaluateRequest(
+                    url,
+                    currentPageHost,
+                    ShieldRuleEngine.ResourceType.POPUP,
+                    whitelistedHosts
+                )
+                if (!decision.blocked) {
+                    decision = ShieldRuleEngine.evaluateRequest(
+                        url,
+                        currentPageHost,
+                        ShieldRuleEngine.ResourceType.DOCUMENT,
+                        whitelistedHosts
+                    )
+                }
+                if (decision.blocked) {
+                    recordBlocked(url, decision.reason ?: "Blocked popup ad", "POPUP")
+                    emitToFlutter(
+                        "onBlockedRedirect",
+                        mapOf(
+                            "url" to url,
+                            "host" to (UrlPolicy.extractHost(url) ?: ""),
+                            "reason" to (decision.reason ?: "Blocked popup ad")
+                        )
+                    )
+                    killPopupQuietly()
+                    return true
+                }
+
+                // When Popup Blocking is ON, block cross-site click-jack ad popups that aren't
+                // same-site, whitelisted, or OAuth/login/payment flows, with 1-tap [Allow] toast.
+                val origin = appOriginHost ?: currentPageHost
+                val isCrossSite = origin != null && !UrlPolicy.isSameSite(url, origin)
+                if (popupBlockingEnabled &&
+                    isCrossSite &&
+                    !isHostWhitelisted(url) &&
+                    !isLikelyAuthOrPaymentUrl(url)
+                ) {
+                    recordBlocked(url, "Blocked pop-up redirect", "POPUP")
+                    emitToFlutter(
+                        "onBlockedRedirect",
+                        mapOf(
+                            "url" to url,
+                            "host" to (UrlPolicy.extractHost(url) ?: ""),
+                            "reason" to "Blocked pop-up redirect"
+                        )
+                    )
+                    killPopupQuietly()
+                    return true
+                }
+            }
+
+            if (!dialogShown && !popupKilled && !activity.isFinishing && !activity.isDestroyed) {
+                dialogShown = true
+                activePopupDialog = dialog
+                dialog.show()
+            }
+            return false
+        }
+
         childWebView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(
                 v: WebView?,
@@ -881,7 +1046,7 @@ class Web2DockEngineView(
                 if (decision.blocked) {
                     recordBlocked(url, decision.reason ?: "Blocked popup resource", type.name)
                     if (request.isForMainFrame) {
-                        mainHandler.post { dialog.dismiss() }
+                        mainHandler.post { killPopupQuietly() }
                     }
                     return buildEmptyResponseForType(type)
                 }
@@ -890,35 +1055,26 @@ class Web2DockEngineView(
 
             override fun shouldOverrideUrlLoading(v: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
-                if (shieldEnabled) {
-                    val decision = ShieldRuleEngine.evaluateRequest(
-                        url,
-                        currentPageHost,
-                        ShieldRuleEngine.ResourceType.POPUP,
-                        whitelistedHosts
-                    )
-                    if (decision.blocked) {
-                        recordBlocked(url, decision.reason ?: "Blocked popup ad", "POPUP")
-                        dialog.dismiss()
-                        return true
-                    }
-                }
+                if (checkAndMaybeBlockPopupUrl(url)) return true
                 val kind = UrlPolicy.classifyUrl(url)
                 if (kind == UrlPolicy.UrlSchemeKind.INTENT) return handleSafeIntentUri(v, url)
                 if (kind == UrlPolicy.UrlSchemeKind.EXTERNAL_APP) return launchExternalUriSafely(url)
-                if (kind == UrlPolicy.UrlSchemeKind.BLOCKED) return true
                 return false
             }
 
             override fun onPageStarted(v: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(v, url, favicon)
+                if (!url.isNullOrBlank() && checkAndMaybeBlockPopupUrl(url)) {
+                    v?.stopLoading()
+                    return
+                }
                 titleView.text = UrlPolicy.extractHost(url) ?: "Popup"
             }
         }
 
         childWebView.webChromeClient = object : WebChromeClient() {
             override fun onCloseWindow(window: WebView?) {
-                dialog.dismiss()
+                killPopupQuietly()
             }
 
             override fun onReceivedTitle(v: WebView?, title: String?) {
@@ -927,18 +1083,17 @@ class Web2DockEngineView(
         }
 
         dialog.setOnDismissListener {
-            try {
-                childWebView.stopLoading()
-                childWebView.webViewClient = WebViewClient()
-                childWebView.webChromeClient = null
-                (childWebView.parent as? ViewGroup)?.removeView(childWebView)
-                childWebView.destroy()
-            } catch (_: Exception) {}
+            popupKilled = true
+            destroyChildWebView()
             if (activePopupDialog === dialog) activePopupDialog = null
         }
 
-        activePopupDialog = dialog
-        dialog.show()
+        // Prevent leaked invisible child WebViews if an ad script opens about:blank and stalls
+        mainHandler.postDelayed({
+            if (!dialogShown && !popupKilled) {
+                killPopupQuietly()
+            }
+        }, 5000L)
 
         transport.webView = childWebView
         resultMsg.sendToTarget()
@@ -1355,6 +1510,7 @@ class Web2DockEngineView(
                 if (!rawUrl.isNullOrBlank()) {
                     val upgraded = UrlPolicy.upgradeToHttpsIfNeeded(rawUrl, httpsOnlyEnabled, httpExemptHosts)
                         ?: rawUrl
+                    lastMainPageLoadMs = System.currentTimeMillis()
                     currentUrl = upgraded
                     UrlPolicy.extractHost(upgraded)?.let { currentPageHost = it }
                     webView.loadUrl(upgraded)

@@ -70,7 +70,7 @@ class _CatalogSourcesScreenState extends ConsumerState<CatalogSourcesScreen> {
       ),
     );
     final rawUrl = ctrl.text.trim();
-    ctrl.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 300), ctrl.dispose);
     if (submitted != true || rawUrl.isEmpty || !mounted) return;
 
     await showConfirmExternalCatalogDialog(context, ref, rawUrl);
@@ -122,7 +122,7 @@ class _CatalogSourcesScreenState extends ConsumerState<CatalogSourcesScreen> {
       ),
     );
     final raw = ctrl.text.trim();
-    ctrl.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 300), ctrl.dispose);
     if (confirmed != true || raw.isEmpty || !mounted) return;
 
     final outcome = await ref

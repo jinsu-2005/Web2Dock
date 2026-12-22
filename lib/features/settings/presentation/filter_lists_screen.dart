@@ -137,8 +137,10 @@ class _FilterListsScreenState extends ConsumerState<FilterListsScreen> {
 
     final name = nameCtrl.text.trim();
     final url = urlCtrl.text.trim();
-    nameCtrl.dispose();
-    urlCtrl.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 300), () {
+      nameCtrl.dispose();
+      urlCtrl.dispose();
+    });
 
     if (submitted == true && url.startsWith('http')) {
       final settings = ref.read(appSettingsProvider);

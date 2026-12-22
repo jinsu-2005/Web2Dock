@@ -162,6 +162,7 @@ class InstalledAppCard extends StatelessWidget {
 /// Verified catalog site card with live health status indicator and quick actions.
 class CatalogAppCard extends StatelessWidget {
   final LibraryAppRuntime item;
+  final bool isGridMode;
   final VoidCallback onInstall;
   final VoidCallback onPreview;
   final VoidCallback onPinShortcut;
@@ -170,6 +171,7 @@ class CatalogAppCard extends StatelessWidget {
   const CatalogAppCard({
     super.key,
     required this.item,
+    this.isGridMode = false,
     required this.onInstall,
     required this.onPreview,
     required this.onPinShortcut,
@@ -196,6 +198,175 @@ class CatalogAppCard extends StatelessWidget {
         )
         .take(3)
         .toList();
+
+    Widget buildOverflowMenu({double? iconSize}) {
+      return PopupMenuButton<String>(
+        tooltip: 'More catalog actions',
+        iconSize: iconSize,
+        padding: isGridMode ? EdgeInsets.zero : const EdgeInsets.all(8),
+        onSelected: (action) {
+          if (action == 'preview') onPreview();
+          if (action == 'pin') onPinShortcut();
+          if (action == 'install') onInstall();
+        },
+        itemBuilder: (_) => const [
+          PopupMenuItem(
+            value: 'preview',
+            child: Text('Open Preview (Incognito)'),
+          ),
+          PopupMenuItem(
+            value: 'install',
+            child: Text('Add to My Apps'),
+          ),
+          PopupMenuItem(
+            value: 'pin',
+            child: Text('Add & Pin Shortcut'),
+          ),
+        ],
+      );
+    }
+
+    if (isGridMode) {
+      return Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPreview,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+            child: Stack(
+              children: [
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const SizedBox(height: 2),
+                    AppIconAvatar(
+                      faviconUrl: favicon,
+                      themeColor: themeColor,
+                      size: 46,
+                      borderRadius: 12,
+                      fallbackLabel: displayTitle,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      displayTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                    Text(
+                      host,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    if (hasScheduleAction)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: onOpenSchedule,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: scheme.primaryContainer,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.calendar_today_rounded,
+                                  size: 10,
+                                  color: scheme.onPrimaryContainer,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Schedule',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: scheme.onPrimaryContainer,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                    else if (visibleBadges.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: scheme.secondaryContainer,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            visibleBadges.first,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onSecondaryContainer,
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      const SizedBox(height: 18),
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 32,
+                      child: FilledButton.tonal(
+                        onPressed: onInstall,
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                        ),
+                        child: const Text(
+                          'Add',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                Positioned(
+                  top: 2,
+                  left: 2,
+                  child: _HealthDot(status: item.metadata.health),
+                ),
+                Positioned(
+                  top: -8,
+                  right: -10,
+                  child: buildOverflowMenu(iconSize: 18),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Card(
       margin: EdgeInsets.zero,
@@ -313,34 +484,7 @@ class CatalogAppCard extends StatelessWidget {
                 ),
                 child: const Text('Add'),
               ),
-              PopupMenuButton<String>(
-                tooltip: 'More catalog actions',
-                onSelected: (action) {
-                  if (action == 'preview') onPreview();
-                  if (action == 'schedule') onOpenSchedule?.call();
-                  if (action == 'pin') onPinShortcut();
-                  if (action == 'install') onInstall();
-                },
-                itemBuilder: (_) => [
-                  const PopupMenuItem(
-                    value: 'preview',
-                    child: Text('Open Preview (Incognito)'),
-                  ),
-                  if (item.config.scheduleUrl != null && onOpenSchedule != null)
-                    const PopupMenuItem(
-                      value: 'schedule',
-                      child: Text('Open Schedule'),
-                    ),
-                  const PopupMenuItem(
-                    value: 'install',
-                    child: Text('Add to My Apps'),
-                  ),
-                  const PopupMenuItem(
-                    value: 'pin',
-                    child: Text('Add & Pin Shortcut'),
-                  ),
-                ],
-              ),
+              buildOverflowMenu(),
             ],
           ),
         ),

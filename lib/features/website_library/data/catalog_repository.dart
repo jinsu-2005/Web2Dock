@@ -367,74 +367,47 @@ class CatalogRepository {
     ).toString();
   }
 
-  /// Checks reachability of a catalog entry (primary URL + mirrors) and returns
-  /// updated [LibraryAppMetadata] with health status and working mirror URL if primary failed.
+  /// Checks reachability of a catalog entry (primary URL + mirrors) using a
+  /// lightweight streaming header probe (never downloads full HTML bodies), and
+  /// returns updated [LibraryAppMetadata] with health status and working mirror URL.
   static Future<LibraryAppMetadata> probeAppHealth(
     LibraryAppConfig app,
-    LibraryAppMetadata current,
-  ) async {
+    LibraryAppMetadata current, {
+    http.Client? client,
+  }) async {
+    final ownsClient = client == null;
+    final activeClient = client ?? http.Client();
     final candidates = [app.primaryUrl, ...app.mirrors];
     int? lastCode;
 
-    for (final candidate in candidates) {
-      try {
-        final uri = Uri.parse(candidate);
-        final response = await http
-            .head(
-              uri,
-              headers: const {
-                'User-Agent':
-                    'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 '
-                    '(KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36',
-              },
-            )
-            .timeout(const Duration(seconds: 6));
+    try {
+      for (final candidate in candidates) {
+        try {
+          final uri = Uri.parse(candidate);
+          final probe = await _probeSingleUrl(activeClient, uri);
+          lastCode = probe.statusCode;
 
-        var statusCode = response.statusCode;
-        var resolvedUrl = response.request?.url.toString() ?? candidate;
-        var headers = response.headers;
-
-        // Some hosts reject HEAD (405/403) — fall back to lightweight GET
-        if (statusCode == 405 || statusCode == 403) {
-          final getResp = await http
-              .get(
-                uri,
-                headers: const {
-                  'User-Agent':
-                      'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 '
-                      '(KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36',
-                  'Accept':
-                      'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-                  'Accept-Language': 'en-US,en;q=0.9',
-                },
-              )
-              .timeout(const Duration(seconds: 6));
-          statusCode = getResp.statusCode;
-          resolvedUrl = getResp.request?.url.toString() ?? candidate;
-          headers = getResp.headers;
+          if (probe.isOnline) {
+            final isRedirected =
+                probe.resolvedUrl != app.primaryUrl &&
+                _stripTrailingSlash(probe.resolvedUrl) !=
+                    _stripTrailingSlash(app.primaryUrl);
+            return current.copyWith(
+              resolvedUrl: probe.resolvedUrl,
+              health: isRedirected
+                  ? CatalogHealthStatus.redirected
+                  : CatalogHealthStatus.healthy,
+              lastHttpStatus: probe.statusCode,
+              lastCheckedAt: DateTime.now(),
+            );
+          }
+        } catch (_) {
+          // Try next mirror
         }
-
-        lastCode = statusCode;
-        final isWafProtectedOnline =
-            (statusCode == 403 || statusCode == 503) &&
-            (headers.containsKey('cf-ray') ||
-                headers.containsKey('cf-mitigated') ||
-                (headers['server']?.toLowerCase().contains('cloudflare') ??
-                    false));
-
-        if ((statusCode >= 200 && statusCode < 400) || isWafProtectedOnline) {
-          final isRedirected = resolvedUrl != app.primaryUrl;
-          return current.copyWith(
-            resolvedUrl: resolvedUrl,
-            health: isRedirected
-                ? CatalogHealthStatus.redirected
-                : CatalogHealthStatus.healthy,
-            lastHttpStatus: statusCode,
-            lastCheckedAt: DateTime.now(),
-          );
-        }
-      } catch (_) {
-        // Try next mirror
+      }
+    } finally {
+      if (ownsClient) {
+        activeClient.close();
       }
     }
 
@@ -444,6 +417,74 @@ class CatalogRepository {
       lastCheckedAt: DateTime.now(),
     );
   }
+
+  static Future<({int statusCode, String resolvedUrl, bool isOnline})>
+      _probeSingleUrl(http.Client client, Uri uri) async {
+    const probeHeaders = {
+      'User-Agent':
+          'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 '
+          '(KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36',
+      'Accept':
+          'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.9',
+    };
+
+    Future<({int statusCode, String resolvedUrl, Map<String, String> headers})>
+        sendHeaderOnly(String method) async {
+      final req = http.Request(method, uri)..headers.addAll(probeHeaders);
+      final streamed =
+          await client.send(req).timeout(const Duration(seconds: 7));
+      // Immediately cancel body stream so multi-MB HTML responses don't time out
+      try {
+        await streamed.stream.listen((_) {}).cancel();
+      } catch (_) {}
+      return (
+        statusCode: streamed.statusCode,
+        resolvedUrl: streamed.request?.url.toString() ?? uri.toString(),
+        headers: streamed.headers,
+      );
+    }
+
+    var res = await sendHeaderOnly('HEAD');
+    if (res.statusCode == 405 ||
+        res.statusCode == 403 ||
+        res.statusCode == 400 ||
+        res.statusCode == 501) {
+      res = await sendHeaderOnly('GET');
+    }
+
+    final code = res.statusCode;
+    final server = (res.headers['server'] ?? '').toLowerCase();
+    final hasWafHeaders =
+        res.headers.containsKey('cf-ray') ||
+        res.headers.containsKey('cf-mitigated') ||
+        res.headers.containsKey('x-sucuri-id') ||
+        res.headers.containsKey('x-vercel-id') ||
+        res.headers.containsKey('x-amz-cf-id') ||
+        server.contains('cloudflare') ||
+        server.contains('ddos-guard') ||
+        server.contains('sucuri') ||
+        server.contains('akamai') ||
+        server.contains('cloudfront') ||
+        server.contains('bunny') ||
+        server.contains('fastly');
+
+    // 2xx/3xx = online; 403 means live TLS server rejecting non-browser client;
+    // 429/503 with WAF headers means live site behind anti-bot challenge.
+    final isOnline =
+        (code >= 200 && code < 400) ||
+        code == 403 ||
+        ((code == 429 || code == 503) && hasWafHeaders);
+
+    return (
+      statusCode: code,
+      resolvedUrl: res.resolvedUrl,
+      isOnline: isOnline,
+    );
+  }
+
+  static String _stripTrailingSlash(String url) =>
+      url.endsWith('/') ? url.substring(0, url.length - 1) : url;
 
   static LibraryAppMetadata buildInitialMetadata(LibraryAppConfig app) {
     final host = Uri.tryParse(app.primaryUrl)?.host ?? app.primaryUrl;

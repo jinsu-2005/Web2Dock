@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/app_logger.dart';
 import '../../settings/presentation/app_settings_provider.dart';
@@ -49,6 +50,20 @@ class CatalogState {
       healthTotalCount: healthTotalCount ?? this.healthTotalCount,
     );
   }
+}
+
+class HealthCheckSummary {
+  final int total;
+  final int online;
+  final int redirected;
+  final int unreachable;
+
+  const HealthCheckSummary({
+    required this.total,
+    required this.online,
+    required this.redirected,
+    required this.unreachable,
+  });
 }
 
 class CatalogActionOutcome {
@@ -393,13 +408,14 @@ class CatalogNotifier extends StateNotifier<CatalogState> {
     return CatalogRepository.loadCachedPayload(_prefs, sourceId);
   }
 
-  /// On-demand throttled catalog health validation (max 4 concurrent requests).
-  /// Never auto-fires 50+ requests during widget build!
-  Future<void> runHealthCheck() async {
-    if (state.isCheckingHealth || state.allApps.isEmpty) return;
+  /// On-demand throttled catalog health validation using a shared streaming
+  /// [http.Client] (max 6 concurrent requests) with automatic mirror failover.
+  Future<HealthCheckSummary?> runHealthCheck() async {
+    if (state.isCheckingHealth || state.allApps.isEmpty) return null;
 
     final apps = List<LibraryAppRuntime>.from(state.allApps);
     final cache = _readCache();
+    final client = http.Client();
     state = state.copyWith(
       isCheckingHealth: true,
       healthCheckedCount: 0,
@@ -407,7 +423,7 @@ class CatalogNotifier extends StateNotifier<CatalogState> {
     );
 
     try {
-      const batchSize = 4;
+      const batchSize = 6;
       for (var i = 0; i < apps.length; i += batchSize) {
         final end = (i + batchSize).clamp(0, apps.length);
         final chunk = apps.sublist(i, end);
@@ -417,6 +433,7 @@ class CatalogNotifier extends StateNotifier<CatalogState> {
             final updated = await CatalogRepository.probeAppHealth(
               item.config,
               item.metadata,
+              client: client,
             );
             return LibraryAppRuntime(config: item.config, metadata: updated);
           }),
@@ -427,16 +444,40 @@ class CatalogNotifier extends StateNotifier<CatalogState> {
           cache[results[j].config.id] = results[j].metadata;
         }
 
-        if (!mounted) return;
+        if (!mounted) return null;
         state = state.copyWith(
           allApps: List<LibraryAppRuntime>.from(apps),
           healthCheckedCount: end,
         );
       }
       await _writeCache(cache);
+
+      var online = 0;
+      var redirected = 0;
+      var unreachable = 0;
+      for (final item in apps) {
+        switch (item.metadata.health) {
+          case CatalogHealthStatus.healthy:
+            online++;
+          case CatalogHealthStatus.redirected:
+            redirected++;
+          case CatalogHealthStatus.unreachable:
+            unreachable++;
+          default:
+            break;
+        }
+      }
+      return HealthCheckSummary(
+        total: apps.length,
+        online: online,
+        redirected: redirected,
+        unreachable: unreachable,
+      );
     } catch (e) {
       AppLogger.warn('CatalogNotifier', 'Health check interrupted', e);
+      return null;
     } finally {
+      client.close();
       if (mounted) {
         state = state.copyWith(isCheckingHealth: false);
       }

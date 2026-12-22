@@ -32,6 +32,7 @@ class WebsiteLibraryScreen extends ConsumerStatefulWidget {
 class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
   final _searchCtrl = TextEditingController();
   bool _isListMode = false;
+  bool _isCatalogGridMode = false;
   String _searchQuery = '';
   String _selectedCategoryId = ''; // '' means All
   String _selectedSourceId = ''; // '' means All catalog sources
@@ -50,13 +51,15 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
     context.push('/session/$appId');
   }
 
-  void _openAppMenu(WebApp app) {
-    showModalBottomSheet<void>(
+  Future<void> _openAppMenu(WebApp app) async {
+    final action = await showModalBottomSheet<AppMenuAction>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (_) => AppContextMenuSheet(app: app),
     );
+    if (action == null || !mounted) return;
+    await AppContextMenuSheet.handleAction(context, ref, app, action);
   }
 
   void _openCatalogSources() {
@@ -113,7 +116,7 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
         await notifier.renameFolder(existing.id, name);
       }
     } finally {
-      ctrl.dispose();
+      Future<void>.delayed(const Duration(milliseconds: 300), ctrl.dispose);
     }
   }
 
@@ -142,7 +145,7 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
 
   Future<WebApp> _installCatalogApp(
     LibraryAppRuntime item, {
-    bool showFeedback = true,
+    bool askShortcut = true,
   }) async {
     final app = WebApp(
       id: item.config.id,
@@ -157,19 +160,81 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
 
     await ref.read(webAppNotifierProvider.notifier).addApp(app);
 
-    if (showFeedback && mounted) {
-      showAppToast(
-        context,
-        'Added ${app.effectiveDisplayName}.',
-        actionLabel: 'Open',
-        onAction: () => _launchApp(app.id, app.url),
+    if (askShortcut && mounted) {
+      final wantsShortcut = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Row(
+            children: [
+              AppIconAvatar(
+                faviconUrl: app.faviconUrl,
+                themeColor: parseHexColor(app.themeColorHex),
+                size: 32,
+                borderRadius: 9,
+                fallbackLabel: app.effectiveCardName,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Added ${app.effectiveDisplayName}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          content: const Text(
+            'Create a home screen shortcut for quick access?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Not Now'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.pop(ctx, true),
+              icon: const Icon(Icons.add_to_home_screen_rounded, size: 17),
+              label: const Text('Add Shortcut'),
+            ),
+          ],
+        ),
       );
+      if (!mounted) return app;
+      if (wantsShortcut == true) {
+        final status = await ShortcutChannel.pinShortcut(
+          appId: app.id,
+          appName: app.effectiveCardName,
+          themeColor: app.themeColorHex,
+          faviconUrl: app.faviconUrl,
+        );
+        if (!mounted) return app;
+        if (status == 'SUCCESS') {
+          await ref
+              .read(webAppNotifierProvider.notifier)
+              .markShortcutInstalled(app.id);
+          if (mounted) {
+            showAppToast(context, 'Pinned ${app.effectiveDisplayName}.');
+          }
+        } else {
+          showAppToast(
+            context,
+            'Added ${app.effectiveDisplayName} (pin: $status).',
+          );
+        }
+      } else {
+        showAppToast(
+          context,
+          'Added ${app.effectiveDisplayName}.',
+          actionLabel: 'Open',
+          onAction: () => _launchApp(app.id, app.url),
+        );
+      }
     }
     return app;
   }
 
   Future<void> _installAndPinCatalogApp(LibraryAppRuntime item) async {
-    final app = await _installCatalogApp(item, showFeedback: false);
+    final app = await _installCatalogApp(item, askShortcut: false);
     final status = await ShortcutChannel.pinShortcut(
       appId: app.id,
       appName: app.effectiveCardName,
@@ -187,6 +252,21 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
     } else {
       showAppToast(context, 'Added ${app.effectiveDisplayName} (pin: $status).');
     }
+  }
+
+  Future<void> _runCatalogHealthCheck() async {
+    final summary = await ref
+        .read(catalogNotifierProvider.notifier)
+        .runHealthCheck();
+    if (!mounted || summary == null) return;
+    final parts = <String>['${summary.online} online'];
+    if (summary.redirected > 0) parts.add('${summary.redirected} mirror');
+    if (summary.unreachable > 0) parts.add('${summary.unreachable} offline');
+    showAppToast(
+      context,
+      'Checked ${summary.total}: ${parts.join(', ')}.',
+      duration: const Duration(milliseconds: 2800),
+    );
   }
 
   @override
@@ -648,9 +728,7 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
                           catalogState.isCheckingHealth ||
                               catalogState.allApps.isEmpty
                           ? null
-                          : () => ref
-                                .read(catalogNotifierProvider.notifier)
-                                .runHealthCheck(),
+                          : _runCatalogHealthCheck,
                       style: TextButton.styleFrom(
                         visualDensity: VisualDensity.compact,
                       ),
@@ -664,6 +742,21 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
                       label: Text(
                         catalogState.isCheckingHealth ? 'Checking' : 'Check',
                         style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: _isCatalogGridMode
+                          ? 'Catalog list view'
+                          : 'Catalog grid view',
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(
+                        _isCatalogGridMode
+                            ? Icons.view_list_rounded
+                            : Icons.grid_view_rounded,
+                        size: 20,
+                      ),
+                      onPressed: () => setState(
+                        () => _isCatalogGridMode = !_isCatalogGridMode,
                       ),
                     ),
                   ],
@@ -843,33 +936,69 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
         ),
       );
 
-      slivers.add(
-        SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          sliver: SliverList.separated(
-            itemCount: items.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 8),
-            itemBuilder: (ctx, i) {
-              final item = items[i];
-              return CatalogAppCard(
-                item: item,
-                onInstall: () => _installCatalogApp(item),
-                onPreview: () => _launchApp(
-                  'preview_${item.config.id}',
-                  item.metadata.resolvedUrl,
-                ),
-                onOpenSchedule: item.config.scheduleUrl != null
-                    ? () => _launchApp(
-                          'preview_schedule_${item.config.id}',
-                          item.config.scheduleUrl!,
-                        )
-                    : null,
-                onPinShortcut: () => _installAndPinCatalogApp(item),
-              );
-            },
+      if (_isCatalogGridMode) {
+        slivers.add(
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            sliver: SliverGrid(
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 195,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 0.80,
+              ),
+              delegate: SliverChildBuilderDelegate((ctx, i) {
+                final item = items[i];
+                return CatalogAppCard(
+                  item: item,
+                  isGridMode: true,
+                  onInstall: () => _installCatalogApp(item),
+                  onPreview: () => _launchApp(
+                    'preview_${item.config.id}',
+                    item.metadata.resolvedUrl,
+                  ),
+                  onOpenSchedule: item.config.scheduleUrl != null
+                      ? () => _launchApp(
+                            'preview_schedule_${item.config.id}',
+                            item.config.scheduleUrl!,
+                          )
+                      : null,
+                  onPinShortcut: () => _installAndPinCatalogApp(item),
+                );
+              }, childCount: items.length),
+            ),
           ),
-        ),
-      );
+        );
+      } else {
+        slivers.add(
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            sliver: SliverList.separated(
+              itemCount: items.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              itemBuilder: (ctx, i) {
+                final item = items[i];
+                return CatalogAppCard(
+                  item: item,
+                  isGridMode: false,
+                  onInstall: () => _installCatalogApp(item),
+                  onPreview: () => _launchApp(
+                    'preview_${item.config.id}',
+                    item.metadata.resolvedUrl,
+                  ),
+                  onOpenSchedule: item.config.scheduleUrl != null
+                      ? () => _launchApp(
+                            'preview_schedule_${item.config.id}',
+                            item.config.scheduleUrl!,
+                          )
+                      : null,
+                  onPinShortcut: () => _installAndPinCatalogApp(item),
+                );
+              },
+            ),
+          ),
+        );
+      }
     }
     return slivers;
   }
