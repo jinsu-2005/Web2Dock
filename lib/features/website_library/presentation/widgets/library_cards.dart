@@ -233,17 +233,16 @@ class CatalogAppCard extends StatelessWidget {
         child: InkWell(
           onTap: onPreview,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+            padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
             child: Stack(
               children: [
                 Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const SizedBox(height: 2),
                     AppIconAvatar(
                       faviconUrl: favicon,
                       themeColor: themeColor,
-                      size: 46,
+                      size: 44,
                       borderRadius: 12,
                       fallbackLabel: displayTitle,
                     ),
@@ -255,7 +254,7 @@ class CatalogAppCard extends StatelessWidget {
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontWeight: FontWeight.w600,
-                        fontSize: 13.5,
+                        fontSize: 13,
                       ),
                     ),
                     Text(
@@ -327,13 +326,11 @@ class CatalogAppCard extends StatelessWidget {
                             ),
                           ),
                         ),
-                      )
-                    else
-                      const SizedBox(height: 18),
-                    const SizedBox(height: 6),
+                      ),
+                    const Spacer(),
                     SizedBox(
                       width: double.infinity,
-                      height: 32,
+                      height: 30,
                       child: FilledButton.tonal(
                         onPressed: onInstall,
                         style: FilledButton.styleFrom(
@@ -343,7 +340,7 @@ class CatalogAppCard extends StatelessWidget {
                         child: const Text(
                           'Add',
                           style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: 12,
                             fontWeight: FontWeight.w600,
                           ),
                         ),

@@ -76,13 +76,22 @@ class CatalogRepository {
 
     // Convert https://github.com/{owner}/{repo}/blob/{ref}/{path}
     // -> https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{path}
-    if (uri.host.toLowerCase() == 'github.com' &&
-        uri.pathSegments.length >= 5 &&
-        uri.pathSegments[2] == 'blob') {
-      final owner = uri.pathSegments[0];
-      final repo = uri.pathSegments[1];
-      final rest = uri.pathSegments.sublist(3).join('/');
-      return 'https://raw.githubusercontent.com/$owner/$repo/$rest';
+    if (uri.host.toLowerCase() == 'github.com') {
+      final segs = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+      if (segs.length >= 5 && segs[2] == 'blob') {
+        final owner = segs[0];
+        final repo = segs[1];
+        final rest = segs.sublist(3).join('/');
+        return 'https://raw.githubusercontent.com/$owner/$repo/$rest';
+      }
+      // Convert https://github.com/{owner}/{repo}/tree/{branch} -> .../catalog.json
+      if (segs.length == 4 && segs[2] == 'tree') {
+        return 'https://raw.githubusercontent.com/${segs[0]}/${segs[1]}/${segs[3]}/catalog.json';
+      }
+      // Convert https://github.com/{owner}/{repo} -> .../main/catalog.json
+      if (segs.length == 2) {
+        return 'https://raw.githubusercontent.com/${segs[0]}/${segs[1]}/main/catalog.json';
+      }
     }
 
     // Convert https://gist.github.com/{user}/{gistId} -> raw URL
@@ -92,6 +101,57 @@ class CatalogRepository {
     }
 
     return uri.toString();
+  }
+
+  /// Builds resilient fetch candidates for a normalized feed URL.
+  /// For GitHub raw URLs (which some ISPs throttle or block), automatically
+  /// tries GitHub Contents API (`v3.raw`, instant latest commit) and jsDelivr CDN
+  /// before falling back to `raw.githubusercontent.com`.
+  static List<({String url, Map<String, String> headers})>
+      buildFeedFetchCandidates(String normalizedUrl) {
+    final uri = Uri.tryParse(normalizedUrl);
+    if (uri != null &&
+        uri.host.toLowerCase() == 'raw.githubusercontent.com' &&
+        uri.pathSegments.length >= 4) {
+      final owner = uri.pathSegments[0];
+      final repo = uri.pathSegments[1];
+      final branch = uri.pathSegments[2];
+      final path = uri.pathSegments.sublist(3).join('/');
+      return [
+        (
+          url:
+              'https://api.github.com/repos/$owner/$repo/contents/$path?ref=$branch',
+          headers: const {
+            'User-Agent': 'Web2Dock/2.0 CatalogFetcher',
+            'Accept': 'application/vnd.github.v3.raw',
+          },
+        ),
+        (
+          url: 'https://cdn.jsdelivr.net/gh/$owner/$repo@$branch/$path',
+          headers: const {
+            'User-Agent': 'Web2Dock/2.0 CatalogFetcher',
+            'Accept': 'application/json, text/plain, */*',
+          },
+        ),
+        (
+          url: normalizedUrl,
+          headers: const {
+            'User-Agent': 'Web2Dock/2.0 CatalogFetcher',
+            'Accept': 'application/json, text/plain, */*',
+          },
+        ),
+      ];
+    }
+
+    return [
+      (
+        url: normalizedUrl,
+        headers: const {
+          'User-Agent': 'Web2Dock/2.0 CatalogFetcher',
+          'Accept': 'application/json, text/plain, */*',
+        },
+      ),
+    ];
   }
 
   /// Parses and validates a Web2Dock Catalog JSON payload (schema v1 or v2).
@@ -225,60 +285,59 @@ class CatalogRepository {
       );
     }
 
-    try {
-      final uri = Uri.parse(normalized);
-      final response = await http
-          .get(
-            uri,
-            headers: const {
-              'User-Agent': 'Web2Dock/2.0 CatalogFetcher',
-              'Accept': 'application/json, text/plain, */*',
-            },
-          )
-          .timeout(const Duration(seconds: 12));
+    final candidates = buildFeedFetchCandidates(normalized);
+    final originalUri = Uri.parse(normalized);
+    final fallbackName = originalUri.host.replaceFirst(RegExp(r'^www\.'), '');
+    String? lastError;
 
-      if (response.statusCode != 200) {
+    for (final candidate in candidates) {
+      try {
+        final response = await http
+            .get(Uri.parse(candidate.url), headers: candidate.headers)
+            .timeout(const Duration(seconds: 8));
+
+        if (response.statusCode != 200) {
+          lastError = 'Server returned HTTP ${response.statusCode}.';
+          continue;
+        }
+
+        if (response.bodyBytes.length > maxFeedBytes) {
+          return CatalogFetchResult(
+            normalizedUrl: normalized,
+            error: 'Catalog feed is larger than 2 MB.',
+          );
+        }
+
+        final parsed = parseAndValidateCatalogJson(
+          utf8.decode(response.bodyBytes, allowMalformed: true),
+          sourceFeed: sourceId,
+          fallbackName: fallbackName,
+        );
+
+        return CatalogFetchResult(
+          document: parsed.document,
+          normalizedUrl: normalized,
+          warnings: parsed.warnings,
+        );
+      } on FormatException catch (e) {
         return CatalogFetchResult(
           normalizedUrl: normalized,
-          error: 'Server returned HTTP ${response.statusCode}.',
+          error: e.message,
         );
-      }
-
-      if (response.bodyBytes.length > maxFeedBytes) {
-        return CatalogFetchResult(
-          normalizedUrl: normalized,
-          error: 'Catalog feed is larger than 2 MB.',
+      } catch (e) {
+        AppLogger.warn(
+          'CatalogRepository',
+          'Feed candidate failed: ${candidate.url}',
+          e,
         );
+        lastError = 'Could not download feed. Check the URL and connection.';
       }
-
-      final fallbackName = uri.host.replaceFirst(RegExp(r'^www\.'), '');
-      final parsed = parseAndValidateCatalogJson(
-        utf8.decode(response.bodyBytes, allowMalformed: true),
-        sourceFeed: sourceId,
-        fallbackName: fallbackName,
-      );
-
-      return CatalogFetchResult(
-        document: parsed.document,
-        normalizedUrl: normalized,
-        warnings: parsed.warnings,
-      );
-    } on FormatException catch (e) {
-      return CatalogFetchResult(
-        normalizedUrl: normalized,
-        error: e.message,
-      );
-    } catch (e) {
-      AppLogger.warn(
-        'CatalogRepository',
-        'Failed custom catalog feed: $normalized',
-        e,
-      );
-      return CatalogFetchResult(
-        normalizedUrl: normalized,
-        error: 'Could not download feed. Check the URL and connection.',
-      );
     }
+
+    return CatalogFetchResult(
+      normalizedUrl: normalized,
+      error: lastError ?? 'Could not download feed. Check the URL and connection.',
+    );
   }
 
   static Future<CatalogDocument?> fetchCustomFeed(String url) async {

@@ -54,6 +54,34 @@ void main() {
       );
       expect(
         CatalogRepository.normalizeFeedUrl(
+          'https://github.com/alice/my-catalog/tree/main',
+        ),
+        'https://raw.githubusercontent.com/alice/my-catalog/main/catalog.json',
+      );
+      expect(
+        CatalogRepository.normalizeFeedUrl(
+          'https://github.com/alice/my-catalog',
+        ),
+        'https://raw.githubusercontent.com/alice/my-catalog/main/catalog.json',
+      );
+      final candidates = CatalogRepository.buildFeedFetchCandidates(
+        'https://raw.githubusercontent.com/alice/my-catalog/main/catalog.json',
+      );
+      expect(candidates.length, 3);
+      expect(
+        candidates[0].url,
+        'https://api.github.com/repos/alice/my-catalog/contents/catalog.json?ref=main',
+      );
+      expect(
+        candidates[1].url,
+        'https://cdn.jsdelivr.net/gh/alice/my-catalog@main/catalog.json',
+      );
+      expect(
+        candidates[2].url,
+        'https://raw.githubusercontent.com/alice/my-catalog/main/catalog.json',
+      );
+      expect(
+        CatalogRepository.normalizeFeedUrl(
           'https://gist.github.com/alice/1234567890abcdef',
         ),
         'https://gist.githubusercontent.com/alice/1234567890abcdef/raw',
