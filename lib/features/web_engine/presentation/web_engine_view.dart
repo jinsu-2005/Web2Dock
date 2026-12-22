@@ -44,6 +44,7 @@ class WebEngineView extends StatefulWidget {
   final VoidCallback? onExitFullscreen;
   final Future<bool> Function(String origin, List<String> resources)? onPermissionRequest;
   final Future<bool> Function(String origin)? onGeolocationPermission;
+  final void Function(String permissionLabel, String origin)? onPermissionBlockedInOs;
   final ValueChanged<WebEngineChannel>? onChannelCreated;
   final void Function(bool canGoBack, bool canGoForward)? onHistoryChanged;
   final VoidCallback? onRenderProcessCrash;
@@ -83,6 +84,7 @@ class WebEngineView extends StatefulWidget {
     this.onExitFullscreen,
     this.onPermissionRequest,
     this.onGeolocationPermission,
+    this.onPermissionBlockedInOs,
     this.onChannelCreated,
     this.onHistoryChanged,
     this.onRenderProcessCrash,
@@ -128,6 +130,7 @@ class _WebEngineViewState extends State<WebEngineView> {
     channel.onExitFullscreen = widget.onExitFullscreen;
     channel.onPermissionRequest = widget.onPermissionRequest;
     channel.onGeolocationPermission = widget.onGeolocationPermission;
+    channel.onPermissionBlockedInOs = widget.onPermissionBlockedInOs;
     channel.onHistoryChanged = widget.onHistoryChanged;
     channel.onRenderProcessCrash = widget.onRenderProcessCrash;
   }

@@ -44,10 +44,12 @@ class AppSettings {
   final bool autoRefreshEnabled;
   final int autoRefreshInterval;
 
-  // ── Session & Custom Catalog Feeds ─────────────────────────────────────────
+  // ── Session, Updates & Custom Catalog Feeds ────────────────────────────────
   final bool restorePreviousSession;
   final String lastActiveAppId;
   final List<String> customCatalogUrls;
+  final bool autoCheckUpdates;
+  final DateTime? lastUpdateCheckAt;
 
   const AppSettings({
     this.themeMode = ThemeMode.dark,
@@ -82,6 +84,8 @@ class AppSettings {
     this.restorePreviousSession = false,
     this.lastActiveAppId = '',
     this.customCatalogUrls = const [],
+    this.autoCheckUpdates = true,
+    this.lastUpdateCheckAt,
   });
 
   AppSettings copyWith({
@@ -117,6 +121,8 @@ class AppSettings {
     bool? restorePreviousSession,
     String? lastActiveAppId,
     List<String>? customCatalogUrls,
+    bool? autoCheckUpdates,
+    DateTime? lastUpdateCheckAt,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -159,6 +165,8 @@ class AppSettings {
           restorePreviousSession ?? this.restorePreviousSession,
       lastActiveAppId: lastActiveAppId ?? this.lastActiveAppId,
       customCatalogUrls: customCatalogUrls ?? this.customCatalogUrls,
+      autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
+      lastUpdateCheckAt: lastUpdateCheckAt ?? this.lastUpdateCheckAt,
     );
   }
 
@@ -195,6 +203,8 @@ class AppSettings {
         'restorePreviousSession': restorePreviousSession,
         'lastActiveAppId': lastActiveAppId,
         'customCatalogUrls': customCatalogUrls,
+        'autoCheckUpdates': autoCheckUpdates,
+        'lastUpdateCheckAt': lastUpdateCheckAt?.toIso8601String(),
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -267,6 +277,10 @@ class AppSettings {
                 ?.map((e) => e.toString())
                 .toList() ??
             const [],
+        autoCheckUpdates: json['autoCheckUpdates'] as bool? ?? true,
+        lastUpdateCheckAt: json['lastUpdateCheckAt'] != null
+            ? DateTime.tryParse(json['lastUpdateCheckAt'] as String)
+            : null,
       );
 }
 

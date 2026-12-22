@@ -56,10 +56,13 @@ class AppIconAvatar extends StatelessWidget {
     }
 
     if (faviconUrl.isNotEmpty) {
+      final px = (size * 2.5).round().clamp(64, 256);
       return CachedNetworkImage(
         imageUrl: faviconUrl,
         width: size,
         height: size,
+        memCacheWidth: px,
+        memCacheHeight: px,
         fit: fit,
         placeholder: (_, _) => _fallback(),
         errorWidget: (_, _, _) => _fallback(),

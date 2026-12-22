@@ -86,10 +86,11 @@ void main() {
     expect(find.text('42.5k rules active'), findsOneWidget);
 
     await tester.scrollUntilVisible(
-      find.text('Export Backup'),
+      find.text('Auto-Detect Updates'),
       350,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Export Backup'), findsOneWidget);
+    expect(find.text('Auto-Detect Updates'), findsOneWidget);
+    expect(find.text('Check for Updates'), findsOneWidget);
   });
 }

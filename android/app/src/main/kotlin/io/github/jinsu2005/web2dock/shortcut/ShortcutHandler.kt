@@ -7,11 +7,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.net.Uri
-import android.os.Build
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.ColorUtils
@@ -23,7 +20,10 @@ import java.net.URL
 
 /**
  * Manages Android home screen shortcuts for Web2Dock WebApps.
- * Supports local custom icons first, then remote favicons, then generated letter marks.
+ *
+ * Uses [IconCompat.createWithAdaptiveBitmap] so the website's own icon fills the
+ * launcher tile cleanly without extra white frames. (Note: Android 8+ system launchers
+ * enforce a small host-app corner badge on pinned shortcuts as an OS security rule.)
  */
 object ShortcutHandler {
 
@@ -51,7 +51,7 @@ object ShortcutHandler {
 
         val icon = buildIcon(appName, themeColor, faviconUrl, customIconPath)
 
-        val safeLabel = appName.trim().ifEmpty { "Web2Dock App" }
+        val safeLabel = appName.trim().ifEmpty { "WebApp" }
         val shortcut = ShortcutInfoCompat.Builder(context, shortcutId(appId))
             .setShortLabel(safeLabel.take(25))
             .setLongLabel(safeLabel.take(50))
@@ -83,6 +83,8 @@ object ShortcutHandler {
         faviconUrl: String,
         customIconPath: String
     ): IconCompat {
+        val bgColor = parseColorSafe(themeColorHex)
+
         // Priority 1: User-picked local custom icon file
         if (customIconPath.isNotBlank()) {
             try {
@@ -90,9 +92,9 @@ object ShortcutHandler {
                 if (file.exists() && file.isFile) {
                     val decoded = BitmapFactory.decodeFile(file.absolutePath)
                     if (decoded != null) {
-                        val rounded = toRoundedBitmap(decoded, 192)
+                        val adaptive = toAdaptiveBitmap(decoded, bgColor, fillFullBleed = true)
                         decoded.recycle()
-                        return IconCompat.createWithBitmap(rounded)
+                        return IconCompat.createWithAdaptiveBitmap(adaptive)
                     }
                 }
             } catch (_: Exception) {}
@@ -103,15 +105,15 @@ object ShortcutHandler {
             try {
                 val bitmap = downloadBitmap(faviconUrl)
                 if (bitmap != null) {
-                    val rounded = toRoundedBitmap(bitmap, 192)
+                    val adaptive = toAdaptiveBitmap(bitmap, bgColor, fillFullBleed = false)
                     bitmap.recycle()
-                    return IconCompat.createWithBitmap(rounded)
+                    return IconCompat.createWithAdaptiveBitmap(adaptive)
                 }
             } catch (_: Exception) {}
         }
 
-        // Priority 3: Generated letter badge
-        return IconCompat.createWithBitmap(generateLetterIcon(appName, themeColorHex))
+        // Priority 3: Generated crisp adaptive letter tile
+        return IconCompat.createWithAdaptiveBitmap(generateAdaptiveLetterIcon(appName, bgColor))
     }
 
     private fun downloadBitmap(url: String): Bitmap? {
@@ -135,50 +137,50 @@ object ShortcutHandler {
         }
     }
 
-    private fun toRoundedBitmap(src: Bitmap, size: Int): Bitmap {
+    /**
+     * Produces a 216x216 adaptive icon bitmap where the artwork is centered within Android's
+     * safe zone (or full-bleed for user-cropped icons) on a solid tone-matched backdrop.
+     */
+    private fun toAdaptiveBitmap(src: Bitmap, fallbackBg: Int, fillFullBleed: Boolean): Bitmap {
+        val size = 216
         val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val rect = RectF(0f, 0f, size.toFloat(), size.toFloat())
-        val radius = size * 0.22f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-        val scaled = Bitmap.createScaledBitmap(src, size, size, true)
-        canvas.drawRoundRect(rect, radius, radius, paint)
-        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
-        canvas.drawBitmap(scaled, 0f, 0f, paint)
-        if (scaled !== src) scaled.recycle()
+        // Fill bleed area with subtle dark or theme surface so edges never show raw transparency
+        val backdrop = if (fillFullBleed) fallbackBg else Color.parseColor("#0F172A")
+        canvas.drawColor(backdrop)
+
+        val inset = if (fillFullBleed) 0f else size * 0.22f
+        val dst = RectF(inset, inset, size - inset, size - inset)
+        canvas.drawBitmap(src, null, dst, paint)
         return output
     }
 
-    private fun generateLetterIcon(appName: String, themeColorHex: String): Bitmap {
-        val size = 192
+    private fun generateAdaptiveLetterIcon(appName: String, bgColor: Int): Bitmap {
+        val size = 216
         val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
-
-        val bgColor = try {
-            Color.parseColor(themeColorHex)
-        } catch (_: Exception) {
-            Color.parseColor("#6366F1")
-        }
-
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgColor }
-        canvas.drawRoundRect(
-            RectF(0f, 0f, size.toFloat(), size.toFloat()),
-            size * 0.22f,
-            size * 0.22f,
-            bgPaint
-        )
+        canvas.drawColor(bgColor)
 
         val letter = appName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "W"
         val isLight = ColorUtils.calculateLuminance(bgColor) > 0.6
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (isLight) Color.BLACK else Color.WHITE
-            textSize = size * 0.46f
+            textSize = size * 0.36f
             textAlign = Paint.Align.CENTER
             isFakeBoldText = true
         }
         val yPos = (canvas.height / 2f) - ((textPaint.descent() + textPaint.ascent()) / 2f)
         canvas.drawText(letter, size / 2f, yPos, textPaint)
         return output
+    }
+
+    private fun parseColorSafe(hex: String): Int {
+        return try {
+            Color.parseColor(hex)
+        } catch (_: Exception) {
+            Color.parseColor("#6366F1")
+        }
     }
 }

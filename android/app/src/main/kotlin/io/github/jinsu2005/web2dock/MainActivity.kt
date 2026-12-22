@@ -1,5 +1,6 @@
 package io.github.jinsu2005.web2dock
 
+import android.Manifest
 import android.app.ActivityManager
 import android.app.PictureInPictureParams
 import android.content.Context
@@ -17,9 +18,11 @@ import android.provider.Settings
 import android.util.Rational
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebView
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -27,11 +30,14 @@ import io.flutter.plugin.common.MethodChannel
 import io.github.jinsu2005.web2dock.engine.ProfileManager
 import io.github.jinsu2005.web2dock.engine.ShieldRuleEngine
 import io.github.jinsu2005.web2dock.engine.Web2DockEngineFactory
+import io.github.jinsu2005.web2dock.engine.Web2DockEngineView
 import io.github.jinsu2005.web2dock.security.BiometricHelper
 import io.github.jinsu2005.web2dock.security.UrlPolicy
 import io.github.jinsu2005.web2dock.shortcut.ShortcutHandler
 import java.io.File
+import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -43,7 +49,13 @@ class MainActivity : FlutterFragmentActivity() {
         private const val SHORTCUT_CHANNEL = "io.github.jinsu2005.web2dock/shortcut"
         private const val SHIELD_CHANNEL = "io.github.jinsu2005.web2dock/shield"
         private const val STORAGE_CHANNEL = "io.github.jinsu2005.web2dock/storage"
+        private const val PERM_PREFS = "web2dock_perm_history"
     }
+
+    data class PermissionOutcome(
+        val grants: Map<String, Boolean>,
+        val permanentlyDenied: Set<String>
+    )
 
     private val backgroundExecutor: ExecutorService = Executors.newCachedThreadPool()
     private val shieldExecutor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -52,12 +64,14 @@ class MainActivity : FlutterFragmentActivity() {
     private var shortcutChannel: MethodChannel? = null
     private var pendingShortcutAppId: String? = null
     @Volatile private var videoFullscreenActive: Boolean = false
+    private var activeEngineRef: WeakReference<Web2DockEngineView>? = null
 
     // Activity Result Launchers for WebView file uploads & runtime permissions
     private var pendingFilePathCallback: ValueCallback<Array<Uri>>? = null
     private lateinit var fileChooserLauncher: ActivityResultLauncher<Intent>
 
-    private var pendingPermissionCallback: ((Boolean) -> Unit)? = null
+    private var pendingPermissionCallback: ((PermissionOutcome) -> Unit)? = null
+    private var pendingRequestedPermissions: List<String> = emptyList()
     private lateinit var permissionLauncher: ActivityResultLauncher<Array<String>>
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,7 +88,6 @@ class MainActivity : FlutterFragmentActivity() {
             if (uris != null) {
                 callback.onReceiveValue(uris)
             } else {
-                // Also support multi-select ClipData when parseResult returns null
                 val clipData = result.data?.clipData
                 if (result.resultCode == RESULT_OK && clipData != null && clipData.itemCount > 0) {
                     val list = Array(clipData.itemCount) { i -> clipData.getItemAt(i).uri }
@@ -89,12 +102,39 @@ class MainActivity : FlutterFragmentActivity() {
             ActivityResultContracts.RequestMultiplePermissions()
         ) { grants ->
             val callback = pendingPermissionCallback
+            val requested = pendingRequestedPermissions
             pendingPermissionCallback = null
-            val anyGranted = grants.isNotEmpty() && grants.values.all { it }
-            callback?.invoke(anyGranted)
+            pendingRequestedPermissions = emptyList()
+
+            val prefs = getSharedPreferences(PERM_PREFS, Context.MODE_PRIVATE)
+            val editor = prefs.edit()
+            val fullGrants = HashMap<String, Boolean>()
+            val permDenied = HashSet<String>()
+
+            for (perm in requested) {
+                editor.putBoolean(perm, true)
+                val granted = grants[perm] == true ||
+                    ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
+                fullGrants[perm] = granted
+                if (!granted && !ActivityCompat.shouldShowRequestPermissionRationale(this, perm)) {
+                    permDenied.add(perm)
+                }
+            }
+            editor.apply()
+
+            callback?.invoke(PermissionOutcome(fullGrants, permDenied))
         }
 
         handleIncomingIntent(intent)
+
+        // Pre-warm WebView package lookup off the main thread for snappier first-session startup
+        runOnBackground {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    WebView.getCurrentWebViewPackage()
+                }
+            } catch (_: Exception) {}
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -112,16 +152,15 @@ class MainActivity : FlutterFragmentActivity() {
         super.onDestroy()
     }
 
+    fun setActiveEngineView(view: Web2DockEngineView?) {
+        activeEngineRef = if (view != null) WeakReference(view) else null
+    }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        // Auto-enter Picture-in-Picture cleanly when leaving while a fullscreen video is playing
+        // Auto-enter Picture-in-Picture ONLY when a fullscreen video stream is active
         if (videoFullscreenActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            try {
-                val params = PictureInPictureParams.Builder()
-                    .setAspectRatio(Rational(16, 9))
-                    .build()
-                enterPictureInPictureMode(params)
-            } catch (_: Exception) {}
+            enterPiPWithAspectRatio(16, 9)
         }
     }
 
@@ -130,6 +169,7 @@ class MainActivity : FlutterFragmentActivity() {
         newConfig: Configuration
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        activeEngineRef?.get()?.onPiPModeChanged(isInPictureInPictureMode)
         systemChannel?.invokeMethod("onPiPModeChanged", isInPictureInPictureMode)
     }
 
@@ -137,9 +177,41 @@ class MainActivity : FlutterFragmentActivity() {
         videoFullscreenActive = active
     }
 
+    fun enterPiPWithAspectRatio(width: Int, height: Int): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        return try {
+            val safeW = width.coerceAtLeast(1)
+            val safeH = height.coerceAtLeast(1)
+            val ratio = safeW.toFloat() / safeH.toFloat()
+            // Android PiP strictly requires aspect ratio within [0.4184, 2.39]
+            val clamped = when {
+                ratio < 0.45f -> Rational(9, 20)
+                ratio > 2.35f -> Rational(21, 9)
+                else -> Rational(safeW.coerceAtMost(1000), safeH.coerceAtMost(1000))
+            }
+            val builder = PictureInPictureParams.Builder().setAspectRatio(clamped)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                builder.setSeamlessResizeEnabled(true)
+            }
+            enterPictureInPictureMode(builder.build())
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun runOnBackground(task: () -> Unit) {
         if (!backgroundExecutor.isShutdown) {
             backgroundExecutor.execute(task)
+        }
+    }
+
+    fun preResolveHost(host: String?) {
+        val clean = host?.trim()?.lowercase() ?: return
+        if (clean.isEmpty()) return
+        runOnBackground {
+            try {
+                InetAddress.getByName(clean)
+            } catch (_: Exception) {}
         }
     }
 
@@ -166,21 +238,64 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    fun requestRuntimePermissions(permissions: List<String>, onResult: (Boolean) -> Unit) {
-        val missing = permissions.filter {
-            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+    fun requestRuntimePermissionsDetailed(
+        permissions: List<String>,
+        onResult: (PermissionOutcome) -> Unit
+    ) {
+        val currentGrants = HashMap<String, Boolean>()
+        val missing = ArrayList<String>()
+        for (perm in permissions) {
+            val granted = ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
+            currentGrants[perm] = granted
+            if (!granted) missing.add(perm)
         }
         if (missing.isEmpty()) {
-            onResult(true)
+            onResult(PermissionOutcome(currentGrants, emptySet()))
             return
         }
-        pendingPermissionCallback?.invoke(false)
-        pendingPermissionCallback = onResult
+
+        pendingPermissionCallback?.invoke(PermissionOutcome(currentGrants, emptySet()))
+        pendingPermissionCallback = { outcome ->
+            val merged = HashMap(currentGrants)
+            merged.putAll(outcome.grants)
+            onResult(PermissionOutcome(merged, outcome.permanentlyDenied))
+        }
+        pendingRequestedPermissions = missing
         try {
             permissionLauncher.launch(missing.toTypedArray())
         } catch (_: Exception) {
             pendingPermissionCallback = null
-            onResult(false)
+            pendingRequestedPermissions = emptyList()
+            onResult(PermissionOutcome(currentGrants, emptySet()))
+        }
+    }
+
+    private fun readOsPermissionStatus(permissions: List<String>): String {
+        val anyGranted = permissions.any {
+            ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+        }
+        if (anyGranted) return "granted"
+
+        val prefs = getSharedPreferences(PERM_PREFS, Context.MODE_PRIVATE)
+        val wasAskedBefore = permissions.any { prefs.getBoolean(it, false) }
+        if (!wasAskedBefore) return "not_asked"
+
+        val canAskAgain = permissions.any {
+            ActivityCompat.shouldShowRequestPermissionRationale(this, it)
+        }
+        return if (canAskAgain) "denied" else "permanently_denied"
+    }
+
+    private fun openAppSettingsIntent(): Boolean {
+        return try {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", packageName, null)
+            )
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -191,7 +306,6 @@ class MainActivity : FlutterFragmentActivity() {
         ) {
             val rawAppId = intent.getStringExtra(ShortcutHandler.EXTRA_APP_ID)
                 ?: intent.data?.lastPathSegment
-            // Strictly validate incoming intent parameter before forwarding to router
             if (UrlPolicy.isValidAppId(rawAppId)) {
                 pendingShortcutAppId = rawAppId
                 shortcutChannel?.invokeMethod("onLaunchApp", rawAppId)
@@ -203,13 +317,12 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
-        // Register native Web2Dock WebView PlatformView
         flutterEngine.platformViewsController.registry.registerViewFactory(
             "web2dock_webview",
             Web2DockEngineFactory(this, flutterEngine.dartExecutor.binaryMessenger)
         )
 
-        // ── System Channel (PiP, Task Description, Biometrics, DNS Status, External URL) ──
+        // ── System Channel ────────────────────────────────────────────────────
         systemChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             SYSTEM_CHANNEL
@@ -217,18 +330,56 @@ class MainActivity : FlutterFragmentActivity() {
             setMethodCallHandler { call, result ->
                 when (call.method) {
                     "enterPiP" -> {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            try {
-                                val params = PictureInPictureParams.Builder()
-                                    .setAspectRatio(Rational(16, 9))
-                                    .build()
-                                result.success(enterPictureInPictureMode(params))
-                            } catch (e: Exception) {
-                                result.error("PIP_ERROR", e.localizedMessage, null)
-                            }
-                        } else {
-                            result.error("UNAVAILABLE", "PiP requires Android 8.0+", null)
+                        val w = (call.argument<Number>("width"))?.toInt() ?: 16
+                        val h = (call.argument<Number>("height"))?.toInt() ?: 9
+                        result.success(enterPiPWithAspectRatio(w, h))
+                    }
+                    "preResolveHost" -> {
+                        val host = call.argument<String>("host")
+                        preResolveHost(host)
+                        result.success(true)
+                    }
+                    "getOsPermissionStatuses" -> {
+                        result.success(
+                            mapOf(
+                                "Camera" to readOsPermissionStatus(listOf(Manifest.permission.CAMERA)),
+                                "Microphone" to readOsPermissionStatus(listOf(Manifest.permission.RECORD_AUDIO)),
+                                "Location" to readOsPermissionStatus(
+                                    listOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                    )
+                                )
+                            )
+                        )
+                    }
+                    "requestOsPermission" -> {
+                        val resource = call.argument<String>("resource") ?: ""
+                        val perms = when (resource) {
+                            "Camera" -> listOf(Manifest.permission.CAMERA)
+                            "Microphone" -> listOf(Manifest.permission.RECORD_AUDIO)
+                            "Location" -> listOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                            else -> emptyList()
                         }
+                        if (perms.isEmpty()) {
+                            result.success("granted")
+                        } else {
+                            requestRuntimePermissionsDetailed(perms) { outcome ->
+                                val anyGranted = outcome.grants.values.any { it }
+                                val status = when {
+                                    anyGranted -> "granted"
+                                    outcome.permanentlyDenied.isNotEmpty() -> "permanently_denied"
+                                    else -> "denied"
+                                }
+                                result.success(status)
+                            }
+                        }
+                    }
+                    "openAppSettings" -> {
+                        result.success(openAppSettingsIntent())
                     }
                     "updateTaskDescription" -> {
                         val label = call.argument<String>("label") ?: "Web2Dock"
@@ -351,7 +502,7 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
 
-        // ── Shield Channel (Atomic batch filter loading) ──────────────────────
+        // ── Shield Channel ────────────────────────────────────────────────────
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             SHIELD_CHANNEL
@@ -392,7 +543,7 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
 
-        // ── Storage / Isolation Channel (Main-thread safe!) ───────────────────
+        // ── Storage / Isolation Channel ───────────────────────────────────────
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             STORAGE_CHANNEL

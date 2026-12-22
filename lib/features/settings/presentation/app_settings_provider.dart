@@ -188,6 +188,16 @@ class AppSettingsNotifier extends StateNotifier<AppSettings> {
     await _save();
   }
 
+  Future<void> setAutoCheckUpdates(bool value) async {
+    state = state.copyWith(autoCheckUpdates: value);
+    await _save();
+  }
+
+  Future<void> markUpdateChecked() async {
+    state = state.copyWith(lastUpdateCheckAt: DateTime.now());
+    await _save();
+  }
+
   Future<void> updateSettings(AppSettings settings) async {
     state = settings;
     await _save();

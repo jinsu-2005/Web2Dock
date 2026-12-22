@@ -173,8 +173,11 @@ class Web2DockEngineView(
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             webView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
+            // Give Chromium renderer top foreground scheduling priority while visible
+            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
         }
 
+        activity.setActiveEngineView(this)
         applyWebSettings()
         applyCookieSettings()
 
@@ -200,6 +203,7 @@ class Web2DockEngineView(
         if (!initialUrl.isNullOrBlank()) {
             appOriginHost = UrlPolicy.extractHost(initialUrl)
             currentPageHost = appOriginHost
+            activity.preResolveHost(appOriginHost)
             val targetUrl = UrlPolicy.upgradeToHttpsIfNeeded(initialUrl, httpsOnlyEnabled, httpExemptHosts)
                 ?: initialUrl
             currentUrl = targetUrl
@@ -226,6 +230,7 @@ class Web2DockEngineView(
             setSupportMultipleWindows(true)
             allowFileAccess = false
             allowContentAccess = true
+            cacheMode = WebSettings.LOAD_DEFAULT
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
 
             // Zoom & viewport
@@ -721,8 +726,41 @@ class Web2DockEngineView(
                             if (osPerms.isEmpty()) {
                                 request.grant(request.resources)
                             } else {
-                                activity.requestRuntimePermissions(osPerms) { allGranted ->
-                                    if (allGranted) request.grant(request.resources) else request.deny()
+                                activity.requestRuntimePermissionsDetailed(osPerms) { outcome ->
+                                    val grantedResources = ArrayList<String>()
+                                    for (res in resources) {
+                                        when (res) {
+                                            PermissionRequest.RESOURCE_VIDEO_CAPTURE -> {
+                                                if (outcome.grants[Manifest.permission.CAMERA] == true) {
+                                                    grantedResources.add(res)
+                                                }
+                                            }
+                                            PermissionRequest.RESOURCE_AUDIO_CAPTURE -> {
+                                                if (outcome.grants[Manifest.permission.RECORD_AUDIO] == true) {
+                                                    grantedResources.add(res)
+                                                }
+                                            }
+                                            else -> grantedResources.add(res)
+                                        }
+                                    }
+                                    if (grantedResources.isNotEmpty()) {
+                                        request.grant(grantedResources.toTypedArray())
+                                    } else {
+                                        request.deny()
+                                    }
+                                    if (outcome.permanentlyDenied.isNotEmpty()) {
+                                        val label = outcome.permanentlyDenied.joinToString(" & ") {
+                                            when (it) {
+                                                Manifest.permission.CAMERA -> "Camera"
+                                                Manifest.permission.RECORD_AUDIO -> "Microphone"
+                                                else -> it
+                                            }
+                                        }
+                                        emitToFlutter(
+                                            "onPermissionBlockedInOs",
+                                            mapOf("permission" to label, "origin" to origin)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -749,13 +787,23 @@ class Web2DockEngineView(
                                 callback.invoke(origin, false, false)
                                 return
                             }
-                            activity.requestRuntimePermissions(
+                            activity.requestRuntimePermissionsDetailed(
                                 listOf(
                                     Manifest.permission.ACCESS_FINE_LOCATION,
                                     Manifest.permission.ACCESS_COARSE_LOCATION
                                 )
-                            ) { granted ->
-                                callback.invoke(origin, granted, false)
+                            ) { outcome ->
+                                // Grant if EITHER Precise (FINE) OR Approximate (COARSE) Location is allowed
+                                val locationGranted =
+                                    outcome.grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                                        outcome.grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+                                callback.invoke(origin, locationGranted, false)
+                                if (!locationGranted && outcome.permanentlyDenied.isNotEmpty()) {
+                                    emitToFlutter(
+                                        "onPermissionBlockedInOs",
+                                        mapOf("permission" to "Location", "origin" to origin)
+                                    )
+                                }
                             }
                         }
 
@@ -1148,12 +1196,140 @@ class Web2DockEngineView(
         emitToFlutter("onExitFullscreen", null)
     }
 
+    // ── Video-Focused Picture-in-Picture ──────────────────────────────────────
+
+    private var pipFocusInjected = false
+
+    fun onPiPModeChanged(isInPiP: Boolean) {
+        if (!isInPiP && pipFocusInjected && !disposed) {
+            pipFocusInjected = false
+            mainHandler.post {
+                if (!disposed) {
+                    webView.evaluateJavascript(
+                        """
+                        (function(){
+                          try {
+                            var s = document.getElementById('__w2d_pip_style');
+                            if (s) s.remove();
+                            document.querySelectorAll('.__w2d_pip_target').forEach(function(el){
+                              el.classList.remove('__w2d_pip_target');
+                            });
+                            document.documentElement.classList.remove('__w2d_pip_root');
+                          } catch(e) {}
+                        })();
+                        """.trimIndent(),
+                        null
+                    )
+                }
+            }
+        }
+    }
+
+    private fun enterVideoFocusedPiP(result: MethodChannel.Result) {
+        if (disposed) {
+            result.success(mapOf("entered" to false, "reason" to "disposed"))
+            return
+        }
+        // If already in native HTML5 fullscreen video, enter PiP immediately!
+        if (customView != null) {
+            val ok = activity.enterPiPWithAspectRatio(16, 9)
+            result.success(mapOf("entered" to ok, "mode" to "fullscreen_video"))
+            return
+        }
+
+        val js = """
+            (function(){
+              try {
+                function pickVideo() {
+                  var vids = Array.prototype.slice.call(document.querySelectorAll('video'));
+                  var playing = vids.filter(function(v){
+                    var r = v.getBoundingClientRect();
+                    return !v.paused && !v.ended && v.readyState >= 2 && r.width > 40 && r.height > 40;
+                  });
+                  if (playing.length > 0) return playing[0];
+                  var visible = vids.filter(function(v){
+                    var r = v.getBoundingClientRect();
+                    return (v.readyState >= 1 || v.currentSrc) && r.width > 80 && r.height > 60;
+                  });
+                  if (visible.length > 0) {
+                    visible.sort(function(a,b){
+                      var ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+                      return (rb.width*rb.height) - (ra.width*ra.height);
+                    });
+                    return visible[0];
+                  }
+                  return null;
+                }
+                function pickPlayerIframe() {
+                  var frames = Array.prototype.slice.call(document.querySelectorAll('iframe'));
+                  var candidates = frames.filter(function(f){
+                    var r = f.getBoundingClientRect();
+                    var src = (f.getAttribute('src') || '').toLowerCase();
+                    if (r.width < 180 || r.height < 110) return false;
+                    if (f.hasAttribute('allowfullscreen') || (f.getAttribute('allow') || '').indexOf('fullscreen') !== -1) return true;
+                    return /player|embed|video|stream|watch|youtube|vimeo|dailymotion|mega|vid|mp4|hls/.test(src);
+                  });
+                  if (candidates.length === 0) return null;
+                  candidates.sort(function(a,b){
+                    var ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+                    return (rb.width*rb.height) - (ra.width*ra.height);
+                  });
+                  return candidates[0];
+                }
+                var target = pickVideo() || pickPlayerIframe();
+                if (!target) return JSON.stringify({found: false});
+                var rect = target.getBoundingClientRect();
+                var w = (target.tagName === 'VIDEO' && target.videoWidth > 0) ? target.videoWidth : Math.round(rect.width || 16);
+                var h = (target.tagName === 'VIDEO' && target.videoHeight > 0) ? target.videoHeight : Math.round(rect.height || 9);
+
+                var old = document.getElementById('__w2d_pip_style');
+                if (old) old.remove();
+                var style = document.createElement('style');
+                style.id = '__w2d_pip_style';
+                style.textContent =
+                  'html.__w2d_pip_root, html.__w2d_pip_root body { overflow: hidden !important; background: #000 !important; }' +
+                  'html.__w2d_pip_root body * { visibility: hidden !important; }' +
+                  '.__w2d_pip_target, .__w2d_pip_target * { visibility: visible !important; }' +
+                  '.__w2d_pip_target { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; margin: 0 !important; padding: 0 !important; z-index: 2147483647 !important; background: #000 !important; object-fit: contain !important; border: 0 !important; }';
+                (document.head || document.documentElement).appendChild(style);
+                document.documentElement.classList.add('__w2d_pip_root');
+                target.classList.add('__w2d_pip_target');
+                return JSON.stringify({found: true, w: w, h: h});
+              } catch(e) {
+                return JSON.stringify({found: false});
+              }
+            })();
+        """.trimIndent()
+
+        webView.evaluateJavascript(js) { raw ->
+            try {
+                // Unquote JS JSON string
+                val cleaned = raw?.trim()?.removeSurrounding("\"")?.replace("\\\"", "\"") ?: ""
+                if (cleaned.contains("\"found\":true")) {
+                    val wMatch = Regex("\"w\":(\\d+)").find(cleaned)?.groupValues?.get(1)?.toIntOrNull() ?: 16
+                    val hMatch = Regex("\"h\":(\\d+)").find(cleaned)?.groupValues?.get(1)?.toIntOrNull() ?: 9
+                    pipFocusInjected = true
+                    val ok = activity.enterPiPWithAspectRatio(wMatch, hMatch)
+                    if (!ok) {
+                        onPiPModeChanged(false)
+                    }
+                    result.success(mapOf("entered" to ok, "mode" to "video_focus"))
+                } else {
+                    result.success(mapOf("entered" to false, "reason" to "no_video"))
+                }
+            } catch (_: Exception) {
+                result.success(mapOf("entered" to false, "reason" to "error"))
+            }
+        }
+    }
+
     // ── PlatformView & MethodChannel ──────────────────────────────────────────
 
     override fun getView(): View = webView
 
     override fun dispose() {
         disposed = true
+        activity.setActiveEngineView(null)
         methodChannel.setMethodCallHandler(null)
         exitFullscreenInternal()
         dismissPopupDialog()
@@ -1341,6 +1517,9 @@ class Web2DockEngineView(
                     }
                 }
                 result.success(true)
+            }
+            "enterVideoPiP" -> {
+                enterVideoFocusedPiP(result)
             }
             "openExternalBrowser" -> {
                 val url = call.argument<String>("url") ?: currentUrl

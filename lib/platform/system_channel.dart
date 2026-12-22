@@ -2,11 +2,13 @@ import 'package:flutter/services.dart';
 import '../core/app_logger.dart';
 
 /// Platform bridge for Web2Dock system utilities: PiP, task descriptions,
-/// biometrics, Private DNS status detection, and Custom Tabs URLs.
+/// biometrics, OS permissions, DNS pre-resolution, Private DNS status, and Custom Tabs.
 class SystemChannel {
   SystemChannel._();
 
-  static const MethodChannel _channel = MethodChannel('io.github.jinsu2005.web2dock/system');
+  static const MethodChannel _channel = MethodChannel(
+    'io.github.jinsu2005.web2dock/system',
+  );
 
   static void Function(bool isInPiP)? _pipListener;
 
@@ -20,11 +22,56 @@ class SystemChannel {
     });
   }
 
-  static Future<bool> enterPiP() async {
+  static Future<bool> enterPiP({int width = 16, int height = 9}) async {
     try {
-      return await _channel.invokeMethod<bool>('enterPiP') ?? false;
+      return await _channel.invokeMethod<bool>('enterPiP', {
+            'width': width,
+            'height': height,
+          }) ??
+          false;
     } catch (e) {
       AppLogger.warn('SystemChannel', 'enterPiP failed', e);
+      return false;
+    }
+  }
+
+  static Future<void> preResolveHost(String host) async {
+    if (host.trim().isEmpty) return;
+    try {
+      await _channel.invokeMethod('preResolveHost', {'host': host.trim()});
+    } catch (_) {}
+  }
+
+  /// Returns live Android OS permission states (`granted`, `not_asked`, `denied`, `permanently_denied`).
+  static Future<Map<String, String>> getOsPermissionStatuses() async {
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>(
+        'getOsPermissionStatuses',
+      );
+      if (raw == null) return const {};
+      return raw.map((k, v) => MapEntry(k, v?.toString() ?? 'not_asked'));
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  /// Requests a single Android OS permission group (`Camera`, `Microphone`, `Location`).
+  static Future<String> requestOsPermission(String resource) async {
+    try {
+      return await _channel.invokeMethod<String>('requestOsPermission', {
+            'resource': resource,
+          }) ??
+          'denied';
+    } catch (_) {
+      return 'denied';
+    }
+  }
+
+  static Future<bool> openAppSettings() async {
+    try {
+      return await _channel.invokeMethod<bool>('openAppSettings') ?? false;
+    } catch (e) {
+      AppLogger.warn('SystemChannel', 'openAppSettings failed', e);
       return false;
     }
   }
@@ -73,7 +120,9 @@ class SystemChannel {
 
   static Future<PrivateDnsStatus> getPrivateDnsStatus() async {
     try {
-      final raw = await _channel.invokeMapMethod<String, dynamic>('getPrivateDnsStatus');
+      final raw = await _channel.invokeMapMethod<String, dynamic>(
+        'getPrivateDnsStatus',
+      );
       return PrivateDnsStatus(
         supported: raw?['supported'] as bool? ?? false,
         active: raw?['active'] as bool? ?? false,
@@ -86,7 +135,8 @@ class SystemChannel {
 
   static Future<bool> isMultiProfileSupported() async {
     try {
-      return await _channel.invokeMethod<bool>('isMultiProfileSupported') ?? false;
+      return await _channel.invokeMethod<bool>('isMultiProfileSupported') ??
+          false;
     } catch (_) {
       return false;
     }
@@ -94,7 +144,8 @@ class SystemChannel {
 
   static Future<bool> openUrl(String url) async {
     try {
-      return await _channel.invokeMethod<bool>('openUrl', {'url': url}) ?? false;
+      return await _channel.invokeMethod<bool>('openUrl', {'url': url}) ??
+          false;
     } catch (e) {
       AppLogger.warn('SystemChannel', 'openUrl failed', e);
       return false;

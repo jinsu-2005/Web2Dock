@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/color_utils.dart';
 import '../../../core/widgets/app_icon_avatar.dart';
+import '../../../core/widgets/app_logo.dart';
 import '../../../platform/shortcut_channel.dart';
+import '../../../platform/system_channel.dart';
 import '../../settings/presentation/advanced_settings_screen.dart';
 import '../../website_app/domain/web_app.dart';
 import '../../website_app/presentation/web_app_provider.dart';
@@ -34,6 +36,14 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  void _launchApp(String appId, String url) {
+    final host = Uri.tryParse(url)?.host;
+    if (host != null && host.isNotEmpty) {
+      SystemChannel.preResolveHost(host);
+    }
+    context.push('/session/$appId');
   }
 
   void _openAppMenu(WebApp app) {
@@ -228,6 +238,7 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
     return Scaffold(
       body: SafeArea(
         child: CustomScrollView(
+          cacheExtent: 600,
           slivers: [
             // ── Clean Brand Header (+ Add pill, no overlapping FAB) ──────────
             SliverToBoxAdapter(
@@ -235,19 +246,7 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
                 child: Row(
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(11),
-                      child: Image.asset(
-                        'AppIcon.png',
-                        width: 40,
-                        height: 40,
-                        errorBuilder: (_, _, _) => Icon(
-                          Icons.dock_rounded,
-                          size: 32,
-                          color: scheme.primary,
-                        ),
-                      ),
-                    ),
+                    const Web2DockLogo(size: 40, borderRadius: 11),
                     const SizedBox(width: 12),
                     const Expanded(
                       child: Text(
@@ -411,7 +410,7 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
                           (favorites.isNotEmpty ? favorites : recents)[i];
                       return _QuickLaunchTile(
                         app: app,
-                        onTap: () => context.push('/session/${app.id}'),
+                        onTap: () => _launchApp(app.id, app.url),
                         onLongPress: () => _openAppMenu(app),
                       );
                     },
@@ -439,7 +438,7 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
                           .toggleFolderExpanded(folder.id),
                       onRename: () => _showFolderDialog(existing: folder),
                       onDelete: () => _confirmDeleteFolder(folder),
-                      onLaunchApp: (app) => context.push('/session/${app.id}'),
+                      onLaunchApp: (app) => _launchApp(app.id, app.url),
                       onAppMenu: _openAppMenu,
                     );
                   },
@@ -527,7 +526,7 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
                     return InstalledAppCard(
                       app: app,
                       isListMode: true,
-                      onTap: () => context.push('/session/${app.id}'),
+                      onTap: () => _launchApp(app.id, app.url),
                       onMenu: () => _openAppMenu(app),
                     );
                   },
@@ -549,7 +548,7 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
                       return InstalledAppCard(
                         app: app,
                         isListMode: false,
-                        onTap: () => context.push('/session/${app.id}'),
+                        onTap: () => _launchApp(app.id, app.url),
                         onMenu: () => _openAppMenu(app),
                       );
                     },
@@ -699,8 +698,10 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
               return CatalogAppCard(
                 item: item,
                 onInstall: () => _installCatalogApp(item),
-                onPreview: () =>
-                    context.push('/session/preview_${item.config.id}'),
+                onPreview: () => _launchApp(
+                  'preview_${item.config.id}',
+                  item.metadata.resolvedUrl,
+                ),
                 onPinShortcut: () => _installAndPinCatalogApp(item),
               );
             },

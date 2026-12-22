@@ -43,6 +43,13 @@ class WebLoadError {
   });
 }
 
+class VideoPiPResult {
+  final bool entered;
+  final String reason;
+
+  const VideoPiPResult({required this.entered, this.reason = ''});
+}
+
 class WebEngineChannel {
   final int viewId;
   late final MethodChannel _channel;
@@ -57,8 +64,10 @@ class WebEngineChannel {
   void Function(int activeMatch, int totalMatches)? onFindResult;
   void Function()? onEnterFullscreen;
   void Function()? onExitFullscreen;
-  Future<bool> Function(String origin, List<String> resources)? onPermissionRequest;
+  Future<bool> Function(String origin, List<String> resources)?
+  onPermissionRequest;
   Future<bool> Function(String origin)? onGeolocationPermission;
+  void Function(String permissionLabel, String origin)? onPermissionBlockedInOs;
   void Function(bool canGoBack, bool canGoForward)? onHistoryChanged;
   void Function()? onRenderProcessCrash;
 
@@ -126,7 +135,8 @@ class WebEngineChannel {
           WebLoadError(
             url: args?['url'] as String? ?? '',
             code: -200,
-            description: args?['reason'] as String? ?? 'Untrusted SSL certificate',
+            description:
+                args?['reason'] as String? ?? 'Untrusted SSL certificate',
             isSsl: true,
             host: args?['host'] as String? ?? '',
           ),
@@ -147,7 +157,9 @@ class WebEngineChannel {
       case 'onPermissionRequest':
         final origin = args?['origin'] as String?;
         final resources = (args?['resources'] as List?)?.cast<String>();
-        if (origin != null && resources != null && onPermissionRequest != null) {
+        if (origin != null &&
+            resources != null &&
+            onPermissionRequest != null) {
           return await onPermissionRequest!(origin, resources);
         }
         return false;
@@ -157,16 +169,24 @@ class WebEngineChannel {
           return await onGeolocationPermission!(origin);
         }
         return false;
+      case 'onPermissionBlockedInOs':
+        final perm = args?['permission'] as String? ?? 'Permission';
+        final origin = args?['origin'] as String? ?? '';
+        onPermissionBlockedInOs?.call(perm, origin);
+        return null;
       default:
         return null;
     }
   }
 
-  Future<void> loadUrl(String url) => _channel.invokeMethod('loadUrl', {'url': url});
+  Future<void> loadUrl(String url) =>
+      _channel.invokeMethod('loadUrl', {'url': url});
 
-  Future<bool> goBack() async => await _channel.invokeMethod<bool>('goBack') ?? false;
+  Future<bool> goBack() async =>
+      await _channel.invokeMethod<bool>('goBack') ?? false;
 
-  Future<bool> goForward() async => await _channel.invokeMethod<bool>('goForward') ?? false;
+  Future<bool> goForward() async =>
+      await _channel.invokeMethod<bool>('goForward') ?? false;
 
   Future<void> reload() => _channel.invokeMethod('reload');
 
@@ -178,6 +198,20 @@ class WebEngineChannel {
   Future<void> pause() => _channel.invokeMethod('onPause');
 
   Future<void> resume() => _channel.invokeMethod('onResume');
+
+  Future<VideoPiPResult> enterVideoPiP() async {
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>(
+        'enterVideoPiP',
+      );
+      return VideoPiPResult(
+        entered: raw?['entered'] as bool? ?? false,
+        reason: raw?['reason'] as String? ?? '',
+      );
+    } catch (_) {
+      return const VideoPiPResult(entered: false, reason: 'error');
+    }
+  }
 
   Future<void> updateSettings({
     bool? shieldEnabled,
@@ -206,12 +240,20 @@ class WebEngineChannel {
       args['thirdPartyCookiesEnabled'] = thirdPartyCookiesEnabled;
     }
     if (forceDarkMode != null) args['forceDarkMode'] = forceDarkMode;
-    if (popupBlockingEnabled != null) args['popupBlockingEnabled'] = popupBlockingEnabled;
+    if (popupBlockingEnabled != null) {
+      args['popupBlockingEnabled'] = popupBlockingEnabled;
+    }
     if (customUserAgent != null) args['customUserAgent'] = customUserAgent;
     if (userAgentMode != null) args['userAgentMode'] = userAgentMode;
-    if (pinchToZoomEnabled != null) args['pinchToZoomEnabled'] = pinchToZoomEnabled;
-    if (openLinksExternally != null) args['openLinksExternally'] = openLinksExternally;
-    if (loadImagesEnabled != null) args['loadImagesEnabled'] = loadImagesEnabled;
+    if (pinchToZoomEnabled != null) {
+      args['pinchToZoomEnabled'] = pinchToZoomEnabled;
+    }
+    if (openLinksExternally != null) {
+      args['openLinksExternally'] = openLinksExternally;
+    }
+    if (loadImagesEnabled != null) {
+      args['loadImagesEnabled'] = loadImagesEnabled;
+    }
     if (backgroundPlaybackEnabled != null) {
       args['backgroundPlaybackEnabled'] = backgroundPlaybackEnabled;
     }

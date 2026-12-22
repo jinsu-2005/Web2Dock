@@ -36,5 +36,6 @@ flutter:
   uses-material-design: true
   assets:
     - AppIcon.png
+    - AppIconLight.png
     - assets/filter_lists/
     - assets/catalog/

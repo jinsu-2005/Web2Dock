@@ -8,11 +8,13 @@ import 'core/app_logger.dart';
 import 'core/theme/app_theme.dart';
 import 'features/settings/presentation/app_settings_provider.dart';
 import 'features/shield/data/filter_list_manager.dart';
+import 'features/updates/data/update_service.dart';
 import 'features/web_engine/presentation/web_session_screen.dart';
 import 'features/website_app/presentation/web_app_provider.dart';
 import 'features/website_library/presentation/website_library_screen.dart';
 import 'features/website_onboarding/presentation/add_website_screen.dart';
 import 'platform/shortcut_channel.dart';
+import 'platform/system_channel.dart';
 
 final initialAppIdProvider = Provider<String?>((ref) => null);
 
@@ -21,7 +23,12 @@ Future<void> main() async {
 
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
-    AppLogger.error('FlutterError', details.exceptionAsString(), details.exception, details.stack);
+    AppLogger.error(
+      'FlutterError',
+      details.exceptionAsString(),
+      details.exception,
+      details.stack,
+    );
   };
 
   PlatformDispatcher.instance.onError = (error, stack) {
@@ -75,11 +82,13 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(
         path: '/',
-        pageBuilder: (context, state) => const NoTransitionPage(child: WebsiteLibraryScreen()),
+        pageBuilder: (context, state) =>
+            const NoTransitionPage(child: WebsiteLibraryScreen()),
       ),
       GoRoute(
         path: '/add',
-        pageBuilder: (context, state) => const NoTransitionPage(child: AddWebsiteScreen()),
+        pageBuilder: (context, state) =>
+            const NoTransitionPage(child: AddWebsiteScreen()),
       ),
       GoRoute(
         path: '/app/:appId',
@@ -107,6 +116,8 @@ class Web2DockApp extends ConsumerStatefulWidget {
 }
 
 class _Web2DockAppState extends ConsumerState<Web2DockApp> {
+  final _messengerKey = GlobalKey<ScaffoldMessengerState>();
+
   @override
   void initState() {
     super.initState();
@@ -118,8 +129,16 @@ class _Web2DockAppState extends ConsumerState<Web2DockApp> {
     });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _syncShieldOnStartup();
+      _runDeferredStartupTasks();
     });
+  }
+
+  Future<void> _runDeferredStartupTasks() async {
+    // Brief yield so initial frames render at full 60/120fps with zero jank
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    if (!mounted) return;
+    await _syncShieldOnStartup();
+    await _autoCheckUpdatesIfDue();
   }
 
   Future<void> _syncShieldOnStartup() async {
@@ -134,6 +153,33 @@ class _Web2DockAppState extends ConsumerState<Web2DockApp> {
     }
   }
 
+  Future<void> _autoCheckUpdatesIfDue() async {
+    try {
+      final settings = ref.read(appSettingsProvider);
+      if (!settings.autoCheckUpdates) return;
+      final last = settings.lastUpdateCheckAt;
+      if (last != null &&
+          DateTime.now().difference(last) < const Duration(hours: 24)) {
+        return;
+      }
+      final res = await UpdateService.checkForUpdates();
+      if (!mounted) return;
+      await ref.read(appSettingsProvider.notifier).markUpdateChecked();
+      if (res.hasUpdate) {
+        _messengerKey.currentState?.showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 6),
+            content: Text('Web2Dock v${res.latestVersion} is available.'),
+            action: SnackBarAction(
+              label: 'Download',
+              onPressed: () => SystemChannel.openUrl(res.releaseUrl),
+            ),
+          ),
+        );
+      }
+    } catch (_) {}
+  }
+
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
@@ -141,6 +187,7 @@ class _Web2DockAppState extends ConsumerState<Web2DockApp> {
 
     return MaterialApp.router(
       title: 'Web2Dock',
+      scaffoldMessengerKey: _messengerKey,
       debugShowCheckedModeBanner: false,
       theme: Web2DockTheme.light(),
       darkTheme: Web2DockTheme.dark(),

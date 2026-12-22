@@ -2,8 +2,7 @@
 <resources>
     <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
         <item name="android:windowBackground">@drawable/launch_background</item>
-        <!-- Make the Android 12+ Splash Screen pure background color without the forced cropped logo -->
-        <item name="android:windowSplashScreenBackground">#0F172A</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/empty_icon</item>
+        <item name="android:windowSplashScreenBackground">#030B1D</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
     </style>
 </resources>

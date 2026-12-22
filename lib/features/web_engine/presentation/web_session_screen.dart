@@ -244,6 +244,52 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
     });
   }
 
+  Future<void> _enterVideoPiP() async {
+    _hideControls();
+    final channel = _channel;
+    if (channel == null) return;
+    final res = await channel.enterVideoPiP();
+    if (!mounted) return;
+    if (!res.entered && res.reason == 'no_video') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Play a video first to use Picture-in-Picture.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _showOsPermissionBlockedDialog(
+    String permissionLabel,
+    String origin,
+  ) async {
+    if (!mounted) return;
+    final host = Uri.tryParse(origin)?.host ?? origin;
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('$permissionLabel Blocked'),
+        content: Text(
+          '${host.isNotEmpty ? host : 'This site'} needs $permissionLabel, '
+          'but it is turned off in Android Settings.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Open Settings'),
+          ),
+        ],
+      ),
+    );
+    if (open == true) {
+      await SystemChannel.openAppSettings();
+    }
+  }
+
   /// Properly loads the entered URL or DuckDuckGo/Google search query inside the WebView.
   void _navigateTo(String rawInput) {
     var input = rawInput.trim();
@@ -746,24 +792,47 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
                   },
                   onPermissionRequest: (origin, resources) async {
                     final perms = ref.read(permissionsProvider.notifier);
-                    var resourceType = WebPermissionResources.camera;
-                    if (resources.contains('android.webkit.resource.AUDIO_CAPTURE')) {
-                      resourceType = WebPermissionResources.microphone;
-                    } else if (resources.contains('android.webkit.resource.VIDEO_CAPTURE')) {
-                      resourceType = WebPermissionResources.camera;
-                    } else if (resources.contains('android.webkit.resource.PROTECTED_MEDIA_ID')) {
-                      resourceType = WebPermissionResources.protectedMedia;
+                    final requested = <String>[];
+                    if (resources.contains('android.webkit.resource.VIDEO_CAPTURE')) {
+                      requested.add(WebPermissionResources.camera);
                     }
-                    final state = perms.getPermission(origin, resourceType);
-                    if (state == PermissionState.granted) return true;
-                    if (state == PermissionState.denied) return false;
-                    final granted = await _showPermissionDialog(origin, resourceType);
-                    await perms.setSitePermission(
-                      origin,
-                      resourceType,
-                      granted ? PermissionState.granted : PermissionState.denied,
-                    );
+                    if (resources.contains('android.webkit.resource.AUDIO_CAPTURE')) {
+                      requested.add(WebPermissionResources.microphone);
+                    }
+                    if (resources.contains('android.webkit.resource.PROTECTED_MEDIA_ID')) {
+                      requested.add(WebPermissionResources.protectedMedia);
+                    }
+                    if (requested.isEmpty) return false;
+
+                    // If every requested resource is explicitly denied, block immediately
+                    final states = {for (final r in requested) r: perms.getPermission(origin, r)};
+                    if (states.values.every((s) => s == PermissionState.denied)) {
+                      return false;
+                    }
+                    if (states.values.every((s) => s == PermissionState.granted)) {
+                      return true;
+                    }
+
+                    final toPrompt = requested
+                        .where((r) => states[r] == PermissionState.prompt)
+                        .toList();
+                    if (toPrompt.isEmpty) {
+                      return states.values.any((s) => s == PermissionState.granted);
+                    }
+
+                    final label = toPrompt.join(' & ');
+                    final granted = await _showPermissionDialog(origin, label);
+                    for (final r in toPrompt) {
+                      await perms.setSitePermission(
+                        origin,
+                        r,
+                        granted ? PermissionState.granted : PermissionState.denied,
+                      );
+                    }
                     return granted;
+                  },
+                  onPermissionBlockedInOs: (permissionLabel, origin) {
+                    _showOsPermissionBlockedDialog(permissionLabel, origin);
                   },
                   onGeolocationPermission: (origin) async {
                     final perms = ref.read(permissionsProvider.notifier);
@@ -986,10 +1055,7 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
                       },
                       onGoHomeUrl: () => _navigateTo(currentApp.url),
                       onFindInPage: _openFindBar,
-                      onPip: () {
-                        _hideControls();
-                        SystemChannel.enterPiP();
-                      },
+                      onPip: _enterVideoPiP,
                       onOpenShieldLog: () => _openBlockedLog(currentApp, settings),
                       onToggleShield: () => _toggleShield(currentApp, settings),
                       onToggleDesktopMode: () => _toggleDesktopMode(currentApp, settings),

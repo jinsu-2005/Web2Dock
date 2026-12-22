@@ -4,14 +4,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../../core/app_links.dart';
 import '../../../platform/shield_channel.dart';
 import '../../../platform/storage_channel.dart';
 import '../../../platform/system_channel.dart';
 import '../../backup/data/backup_service.dart';
 import '../../shield/data/filter_list_manager.dart';
+import '../../updates/data/update_service.dart';
 import '../../website_app/presentation/web_app_provider.dart';
 import '../../website_library/presentation/default_library_provider.dart';
 import '../domain/app_settings.dart';
+import 'about_screen.dart';
 import 'app_settings_provider.dart';
 import 'filter_lists_screen.dart';
 import 'permissions_provider.dart';
@@ -28,6 +31,8 @@ class AdvancedSettingsScreen extends ConsumerStatefulWidget {
 class _AdvancedSettingsScreenState
     extends ConsumerState<AdvancedSettingsScreen> {
   bool _isUpdatingLists = false;
+  bool _isCheckingUpdate = false;
+  UpdateCheckResult? _updateResult;
   PrivateDnsStatus _dnsStatus = const PrivateDnsStatus(
     supported: false,
     active: false,
@@ -342,6 +347,51 @@ class _AdvancedSettingsScreenState
     await _loadDiagnostics();
   }
 
+  Future<void> _checkForUpdates() async {
+    if (_isCheckingUpdate) return;
+    setState(() => _isCheckingUpdate = true);
+    try {
+      final res = await UpdateService.checkForUpdates();
+      await ref.read(appSettingsProvider.notifier).markUpdateChecked();
+      if (!mounted) return;
+      setState(() => _updateResult = res);
+      if (res.error != null) {
+        _snack('Update check failed (${res.error}).');
+      } else if (res.hasUpdate) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text('Update Available: v${res.latestVersion}'),
+            content: SingleChildScrollView(
+              child: Text(
+                res.releaseNotes.isNotEmpty
+                    ? res.releaseNotes
+                    : 'A newer version of Web2Dock is ready on GitHub Releases.',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Later'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  SystemChannel.openUrl(res.releaseUrl);
+                },
+                child: const Text('Download'),
+              ),
+            ],
+          ),
+        );
+      } else {
+        _snack('Web2Dock v${res.currentVersion} is up to date.');
+      }
+    } finally {
+      if (mounted) setState(() => _isCheckingUpdate = false);
+    }
+  }
+
   Future<void> _confirmClear(
     String title,
     String body,
@@ -544,6 +594,7 @@ class _AdvancedSettingsScreenState
                 icon: Icons.list_alt_rounded,
                 badgeColor: const Color(0xFF6366F1),
                 title: 'Filter Lists',
+                caption: 'Manage ad & custom block lists',
                 onTap: () async {
                   await Navigator.of(context).push(
                     MaterialPageRoute(
@@ -650,6 +701,7 @@ class _AdvancedSettingsScreenState
                 icon: Icons.history_rounded,
                 badgeColor: const Color(0xFF6366F1),
                 title: 'Reopen Last App',
+                caption: 'Open last used app on launch',
                 value: settings.restorePreviousSession,
                 onChanged: notifier.setRestorePreviousSession,
               ),
@@ -825,8 +877,8 @@ class _AdvancedSettingsScreenState
                 badgeColor: const Color(0xFFF59E0B),
                 title: 'Catalog Feeds',
                 caption: settings.customCatalogUrls.isEmpty
-                    ? null
-                    : '${settings.customCatalogUrls.length} added',
+                    ? 'Add custom catalog JSON URLs'
+                    : '${settings.customCatalogUrls.length} feed(s) subscribed',
                 trailing: const Icon(Icons.add_rounded, size: 20),
                 onTap: _showCustomCatalogFeedsDialog,
               ),
@@ -862,6 +914,7 @@ class _AdvancedSettingsScreenState
                 icon: Icons.upload_file_rounded,
                 badgeColor: const Color(0xFF6366F1),
                 title: 'Export Backup',
+                caption: 'Save apps & settings to JSON',
                 onTap: _exportBackup,
               ),
               const _GroupDivider(),
@@ -869,6 +922,7 @@ class _AdvancedSettingsScreenState
                 icon: Icons.download_rounded,
                 badgeColor: const Color(0xFF38BDF8),
                 title: 'Restore Backup',
+                caption: 'Import apps & settings from JSON',
                 onTap: _showImportBackupDialog,
               ),
             ],
@@ -915,18 +969,51 @@ class _AdvancedSettingsScreenState
             ],
           ),
 
+          // ── Updates ───────────────────────────────────────────────────────
+          const _Section('Updates'),
+          _SettingsGroup(
+            children: [
+              _ToggleRow(
+                icon: Icons.system_update_rounded,
+                badgeColor: const Color(0xFF22C55E),
+                title: 'Auto-Detect Updates',
+                caption: 'Check GitHub Releases automatically',
+                value: settings.autoCheckUpdates,
+                onChanged: notifier.setAutoCheckUpdates,
+              ),
+              const _GroupDivider(),
+              _ActionRow(
+                icon: Icons.refresh_rounded,
+                badgeColor: const Color(0xFF38BDF8),
+                title: 'Check for Updates',
+                caption: _updateResult != null
+                    ? (_updateResult!.hasUpdate
+                          ? 'Update available: v${_updateResult!.latestVersion}'
+                          : 'Up to date (v${AppLinks.appVersion})')
+                    : 'Current: v${AppLinks.appVersion}',
+                trailing: _isCheckingUpdate
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : null,
+                onTap: _checkForUpdates,
+              ),
+            ],
+          ),
+
           // ── About ─────────────────────────────────────────────────────────
           const _Section('About'),
           _SettingsGroup(
             children: [
               _ActionRow(
-                icon: Icons.code_rounded,
+                icon: Icons.info_outline_rounded,
                 badgeColor: const Color(0xFF6366F1),
-                title: 'Web2Dock v2.0.0',
-                caption: 'GNU GPL-3.0 • Jinsu J',
-                trailing: const Icon(Icons.open_in_new_rounded, size: 17),
-                onTap: () => SystemChannel.openUrl(
-                  'https://github.com/jinsu-2005/WebFuseX',
+                title: '${AppLinks.appName} v${AppLinks.appVersion}',
+                caption: 'GitHub, Releases, Issues & Sponsor',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const AboutScreen()),
                 ),
               ),
             ],
