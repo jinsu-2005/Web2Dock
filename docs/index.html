@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Web2Dock - Websites as Fast Android Apps</title>
-  <meta name="description" content="Turn any website into a fast, isolated, ad-free Android app. Built-in ABP/uBO Shield, Control Handle 2.0, privacy-first permissions, and modular catalogs." />
+  <meta name="description" content="Turn any website into a fast, isolated, ad-free Android app. Built-in 395k-rule ad blocker, privacy-first permissions, and modular catalogs." />
   <meta name="theme-color" content="#0B0F1A" />
   <meta property="og:title" content="Web2Dock - Websites as Fast Android Apps" />
-  <meta property="og:description" content="Isolated cookies, 395k-rule ad blocker, customizable Control Handle, and one-tap external catalogs. GNU GPL-3.0." />
+  <meta property="og:description" content="Isolated cookies per app, 395k-rule ad blocker, clean home launcher, and one-tap external catalogs. GNU GPL-3.0." />
   <meta property="og:image" content="https://jinsu-2005.github.io/Web2Dock/assets/AppIcon.png" />
   <meta property="og:url" content="https://jinsu-2005.github.io/Web2Dock/" />
   <meta property="og:type" content="website" />
@@ -32,9 +32,8 @@
 
       <nav class="nav-links" aria-label="Primary">
         <a href="#screens">Screens</a>
-        <a href="#features">Features</a>
-        <a href="#handle-studio">Handle</a>
         <a href="#catalog-hub">Catalog</a>
+        <a href="#features">Features</a>
       </nav>
 
       <div class="nav-actions">
@@ -50,14 +49,14 @@
   </header>
 
   <main id="top">
-    <!-- Mobile-First Compact Hero -->
+    <!-- Clean Mobile-First Hero Highlighting Front Home Pages -->
     <section class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
           <p class="eyebrow">OPEN-SOURCE FOR ANDROID</p>
           <h1>Websites as fast, ad-free Android apps.</h1>
           <p class="hero-sub">
-            Isolated cookies per app, a 395k-rule ad blocker, and a floating control handle you can dock anywhere.
+            Dock any website into a clean home launcher with isolated cookies, a 395k-rule ad blocker, and zero bloat.
           </p>
           <div class="hero-ctas">
             <a href="https://github.com/jinsu-2005/Web2Dock/releases/latest" class="btn btn-primary" target="_blank" rel="noopener noreferrer">
@@ -74,53 +73,51 @@
         <div class="hero-visual">
           <div class="phone-stage">
             <figure class="phone-frame phone-primary">
-              <img src="screenshots/drawer-bottom-oled.webp" alt="Web2Dock OLED Black bottom-docked control panel" class="img-dark" width="540" height="1200" fetchpriority="high" />
-              <img src="screenshots/home-light.webp" alt="Web2Dock Light Mode home screen with docked apps" class="img-light" width="540" height="1200" fetchpriority="high" />
+              <img src="screenshots/home-light.webp" alt="Web2Dock Home Hub showing search, recent apps, and My Apps grid" width="540" height="1200" fetchpriority="high" />
             </figure>
             <figure class="phone-frame phone-secondary">
-              <img src="screenshots/drawer-top-blue.webp" alt="Web2Dock Dark Blue top control drawer with active Shield counter" width="540" height="1200" fetchpriority="high" />
+              <img src="screenshots/my-apps-dark.webp" alt="Web2Dock Dark Mode My Apps grid with high-resolution icons" width="540" height="1200" fetchpriority="high" />
             </figure>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Swipeable Theme-Aware Screenshot Gallery -->
+    <!-- Neat Swipe-Snap Gallery Leading with Home Pages -->
     <section id="screens" class="section section-alt">
       <div class="container">
         <div class="section-head">
-          <h2>Clean in both Light and Dark mode.</h2>
-          <p>Swipe through real screens. Toggle the sun or moon icon above to switch themes.</p>
+          <h2>Inside Web2Dock</h2>
+          <p>Clean Light and Dark screens built for effortless mobile browsing.</p>
         </div>
 
         <div class="gallery-track" role="region" aria-label="App screenshots">
           <figure class="shot-card">
             <div class="shot-frame">
-              <img src="screenshots/drawer-bottom-oled.webp" alt="OLED Black bottom control drawer" width="540" height="1200" loading="lazy" />
+              <img src="screenshots/home-light.webp" alt="Web2Dock Home Page in light mode" width="540" height="1200" loading="lazy" />
             </div>
-            <figcaption>OLED Black Bottom Panel</figcaption>
+            <figcaption>Home Hub (Light)</figcaption>
           </figure>
 
           <figure class="shot-card">
             <div class="shot-frame">
-              <img src="screenshots/drawer-top-blue.webp" alt="Dark Blue top control drawer" width="540" height="1200" loading="lazy" />
+              <img src="screenshots/my-apps-dark.webp" alt="Web2Dock My Apps grid in dark mode" width="540" height="1200" loading="lazy" />
             </div>
-            <figcaption>Dark Blue Top Panel</figcaption>
+            <figcaption>My Apps (Dark)</figcaption>
           </figure>
 
           <figure class="shot-card">
             <div class="shot-frame">
-              <img src="screenshots/app-menu-dark.webp" alt="Per-app context menu in dark mode" class="img-dark" width="540" height="1200" loading="lazy" />
-              <img src="screenshots/home-light.webp" alt="Web2Dock Home Hub in light mode" class="img-light" width="540" height="1200" loading="lazy" />
+              <img src="screenshots/catalog-grid-dark.webp" alt="Minimalist Catalog Grid with one-tap add badges" width="540" height="1200" loading="lazy" />
             </div>
-            <figcaption>Home Hub &amp; Per-App Menu</figcaption>
+            <figcaption>Minimal Catalog Grid</figcaption>
           </figure>
 
           <figure class="shot-card">
             <div class="shot-frame">
-              <img src="screenshots/handle-studio.webp" alt="Control Handle customization studio" width="540" height="1200" loading="lazy" />
+              <img src="screenshots/app-menu-dark.webp" alt="Home page with per-app quick actions sheet" width="540" height="1200" loading="lazy" />
             </div>
-            <figcaption>Control Handle 2.0 Studio</figcaption>
+            <figcaption>Per-App Quick Actions</figcaption>
           </figure>
 
           <figure class="shot-card">
@@ -128,29 +125,43 @@
               <img src="screenshots/settings-shield-dark.webp" alt="Web2Dock Shield settings in dark mode" class="img-dark" width="540" height="1200" loading="lazy" />
               <img src="screenshots/settings-shield-light.webp" alt="Web2Dock Shield settings in light mode" class="img-light" width="540" height="1200" loading="lazy" />
             </div>
-            <figcaption>Shield &amp; Privacy Controls</figcaption>
+            <figcaption>Shield &amp; Privacy</figcaption>
           </figure>
 
           <figure class="shot-card">
             <div class="shot-frame">
-              <img src="screenshots/settings-browsing-dark.webp" alt="Browsing and Private DNS settings in dark mode" class="img-dark" width="540" height="1200" loading="lazy" />
-              <img src="screenshots/settings-browsing-light.webp" alt="Browsing and Private DNS settings in light mode" class="img-light" width="540" height="1200" loading="lazy" />
+              <img src="screenshots/settings-browsing-dark.webp" alt="Browsing and Control Handle settings in dark mode" class="img-dark" width="540" height="1200" loading="lazy" />
+              <img src="screenshots/settings-browsing-light.webp" alt="Browsing and Control Handle settings in light mode" class="img-light" width="540" height="1200" loading="lazy" />
             </div>
-            <figcaption>Browsing, DNS &amp; Handle</figcaption>
+            <figcaption>Browsing &amp; DNS</figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <div class="shot-frame">
+              <img src="screenshots/handle-studio.webp" alt="Customizable Control Handle studio" width="540" height="1200" loading="lazy" />
+            </div>
+            <figcaption>Control Handle Studio</figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <div class="shot-frame">
+              <img src="screenshots/drawer-bottom-oled.webp" alt="Optional OLED Black session toolbar" width="540" height="1200" loading="lazy" />
+            </div>
+            <figcaption>Session Toolbar</figcaption>
           </figure>
         </div>
       </div>
     </section>
 
-    <!-- Featured Promo Banner for Web2Dock Catalog Directory -->
-    <section id="catalog-hub" class="section promo-section">
+    <!-- Featured Promo Card for Web2Dock Catalog Directory -->
+    <section id="catalog-hub" class="section">
       <div class="container">
         <div class="promo-card">
           <div class="promo-copy">
             <p class="eyebrow">COMMUNITY DIRECTORY</p>
             <h2>Web2Dock Catalog</h2>
             <p>
-              Web2Dock ships empty with zero bloat. Discover community web apps and plug any catalog feed straight into the app in one tap.
+              Web2Dock ships clean with zero pre-installed bloat. Browse curated community web apps and add any catalog straight to the app in one tap.
             </p>
             <div class="promo-actions">
               <a href="https://jinsu-2005.github.io/web2dock-catalog/#top" class="btn btn-primary" target="_blank" rel="noopener noreferrer">
@@ -164,7 +175,6 @@
             </div>
           </div>
 
-          <!-- Seamless Add-to-App Deep Link Box -->
           <div class="quick-add-box">
             <label for="catalogUrlInput" class="quick-add-label">Add any catalog JSON to Web2Dock</label>
             <div class="quick-add-row">
@@ -181,25 +191,25 @@
                 <span>Open in App</span>
               </button>
             </div>
-            <p class="quick-add-note" id="quickAddStatus">Supports GitHub, Gist, or any raw JSON feed via web2dock://catalog</p>
+            <p class="quick-add-note" id="quickAddStatus">Supports GitHub, Gist, or any raw JSON URL via web2dock://catalog</p>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Short, Scannable Core Features (2x2 Grid) -->
+    <!-- Clean 2x2 Feature Cards -->
     <section id="features" class="section section-alt">
       <div class="container">
         <div class="section-head">
-          <h2>Built fast. Zero bloat.</h2>
-          <p>Everything stays local on your phone under GNU GPL-3.0.</p>
+          <h2>Built fast. Zero clutter.</h2>
+          <p>Free, local-only, and open-source under GNU GPL-3.0.</p>
         </div>
 
         <div class="feature-grid">
           <article class="feature-card">
             <div class="card-icon"><i class="ph-fill ph-shield-check" aria-hidden="true"></i></div>
             <h3>395k+ Ad &amp; Redirect Shield</h3>
-            <p>Lock-free Kotlin engine blocks ads, trackers, popups, and bad redirects automatically.</p>
+            <p>Native Kotlin filter engine blocks ads, trackers, popups, and bad redirects automatically.</p>
           </article>
 
           <article class="feature-card">
@@ -211,107 +221,14 @@
           <article class="feature-card">
             <div class="card-icon"><i class="ph-bold ph-hand-palm" aria-hidden="true"></i></div>
             <h3>Permissions Off by Default</h3>
-            <p>Camera, Mic, and Location stay off. Android only asks if you allow a site request.</p>
+            <p>Camera, Mic, and Location stay off. Android only asks if you enable one and a site requests it.</p>
           </article>
 
           <article class="feature-card">
-            <div class="card-icon"><i class="ph-bold ph-picture-in-picture" aria-hidden="true"></i></div>
-            <h3>Video PiP &amp; HD Shortcuts</h3>
-            <p>Watch videos in PiP, auto-fetch crisp site icons, and pin home screen shortcuts.</p>
+            <div class="card-icon"><i class="ph-bold ph-squares-four" aria-hidden="true"></i></div>
+            <h3>Shortcuts, PiP &amp; Custom Handle</h3>
+            <p>Auto-fetch HD site icons, pin home shortcuts, watch in PiP, and customize the session handle.</p>
           </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- Interactive Control Handle 2.0 Sandbox -->
-    <section id="handle-studio" class="section">
-      <div class="container studio-grid">
-        <div class="studio-info">
-          <h2>Control Handle 2.0</h2>
-          <p>Pick a shape, dock it on any edge, and color the expanded panel Black, Dark Blue, or custom hex.</p>
-
-          <div class="sandbox-controls" role="region" aria-label="Control Handle preview controls">
-            <div class="control-group">
-              <span class="control-label">Shape</span>
-              <div class="chip-row" id="shapeChips">
-                <button type="button" class="chip active" data-shape="pill">Pill</button>
-                <button type="button" class="chip" data-shape="edge_tab">Edge Tab</button>
-                <button type="button" class="chip" data-shape="orb">Orb</button>
-                <button type="button" class="chip" data-shape="capsule">Capsule</button>
-                <button type="button" class="chip" data-shape="ring">Halo Ring</button>
-              </div>
-            </div>
-
-            <div class="control-group">
-              <span class="control-label">Dock Edge</span>
-              <div class="chip-row" id="anchorChips">
-                <button type="button" class="chip active" data-anchor="top">Top</button>
-                <button type="button" class="chip" data-anchor="right">Right</button>
-                <button type="button" class="chip" data-anchor="bottom">Bottom</button>
-                <button type="button" class="chip" data-anchor="left">Left</button>
-              </div>
-            </div>
-
-            <div class="control-group">
-              <span class="control-label">Expanded Panel</span>
-              <div class="chip-row" id="panelColorChips">
-                <button type="button" class="chip active" data-panel="#000000"><span class="swatch" style="background:#000000"></span>Black</button>
-                <button type="button" class="chip" data-panel="#0A1628"><span class="swatch" style="background:#0A1628"></span>Dark Blue</button>
-                <button type="button" class="chip" data-panel="#0F1F44"><span class="swatch" style="background:#0F1F44"></span>Navy</button>
-                <button type="button" class="chip" data-panel="#1A1030"><span class="swatch" style="background:#1A1030"></span>Violet</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="interactive-device" id="demoViewport" aria-label="Interactive handle preview">
-          <div class="demo-page-bg">
-            <div class="demo-hero-block">
-              <i class="ph-fill ph-play-circle" aria-hidden="true"></i>
-              <div>
-                <div class="demo-bar demo-bar-lg"></div>
-                <div class="demo-bar demo-bar-sm"></div>
-              </div>
-            </div>
-            <div class="demo-row">
-              <div class="demo-tile"></div>
-              <div class="demo-tile"></div>
-            </div>
-            <div class="demo-hint" id="demoStatus">Tap the handle to expand</div>
-          </div>
-
-          <button type="button" id="demoHandle" class="demo-handle shape-pill effect-glass anchor-top" aria-label="Toggle preview panel">
-            <i class="ph-bold ph-caret-down" id="demoHandleIcon" aria-hidden="true"></i>
-            <span class="capsule-shield" id="demoShieldBadge" hidden>
-              <i class="ph-fill ph-shield-check" aria-hidden="true"></i> 12
-            </span>
-          </button>
-
-          <div class="demo-drawer" id="demoDrawer" aria-hidden="true">
-            <div class="demo-drawer-head">
-              <div class="demo-drawer-title">
-                <i class="ph-bold ph-squares-four" aria-hidden="true"></i>
-                <span>Web2Dock</span>
-              </div>
-              <div class="demo-drawer-btns">
-                <i class="ph-bold ph-palette" aria-hidden="true"></i>
-                <button type="button" id="closeDemoDrawer" class="demo-close" aria-label="Close preview panel">
-                  <i class="ph-bold ph-caret-up" aria-hidden="true"></i>
-                </button>
-              </div>
-            </div>
-            <div class="demo-url-bar">
-              <i class="ph-fill ph-lock-simple" aria-hidden="true"></i>
-              <span>https://example.com/</span>
-            </div>
-            <div class="demo-actions">
-              <span><i class="ph-fill ph-shield-check" aria-hidden="true"></i>Shield</span>
-              <span><i class="ph-bold ph-device-mobile" aria-hidden="true"></i>Mobile</span>
-              <span><i class="ph-bold ph-picture-in-picture" aria-hidden="true"></i>PiP</span>
-              <span><i class="ph-bold ph-share-network" aria-hidden="true"></i>Share</span>
-              <span><i class="ph-bold ph-sliders-horizontal" aria-hidden="true"></i>Settings</span>
-            </div>
-          </div>
         </div>
       </div>
     </section>

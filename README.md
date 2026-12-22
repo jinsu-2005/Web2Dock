@@ -28,15 +28,15 @@
   <table>
     <tr>
       <td align="center"><img src="docs/screenshots/home-light.webp" width="185" alt="Home Hub Light Mode" /><br /><sub><b>Home Hub (Light)</b></sub></td>
-      <td align="center"><img src="docs/screenshots/drawer-bottom-oled.webp" width="185" alt="OLED Black Bottom Panel" /><br /><sub><b>OLED Black Bottom Panel</b></sub></td>
-      <td align="center"><img src="docs/screenshots/drawer-top-blue.webp" width="185" alt="Dark Blue Top Panel" /><br /><sub><b>Dark Blue Top Panel</b></sub></td>
-      <td align="center"><img src="docs/screenshots/handle-studio.webp" width="185" alt="Control Handle Studio" /><br /><sub><b>Control Handle Studio</b></sub></td>
+      <td align="center"><img src="docs/screenshots/my-apps-dark.webp" width="185" alt="My Apps Dark Mode" /><br /><sub><b>My Apps (Dark)</b></sub></td>
+      <td align="center"><img src="docs/screenshots/catalog-grid-dark.webp" width="185" alt="Minimal Catalog Grid" /><br /><sub><b>Minimal Catalog Grid</b></sub></td>
+      <td align="center"><img src="docs/screenshots/app-menu-dark.webp" width="185" alt="Per-App Quick Actions" /><br /><sub><b>Per-App Quick Actions</b></sub></td>
     </tr>
     <tr>
-      <td align="center"><img src="docs/screenshots/app-menu-dark.webp" width="185" alt="Per-App Menu" /><br /><sub><b>Per-App Quick Actions</b></sub></td>
       <td align="center"><img src="docs/screenshots/settings-shield-dark.webp" width="185" alt="Web2Dock Shield Dark Mode" /><br /><sub><b>Shield (395k+ Rules)</b></sub></td>
       <td align="center"><img src="docs/screenshots/settings-shield-light.webp" width="185" alt="Web2Dock Shield Light Mode" /><br /><sub><b>Light Theme Settings</b></sub></td>
-      <td align="center"><img src="docs/screenshots/settings-browsing-dark.webp" width="185" alt="Browsing & Control Handle" /><br /><sub><b>Browsing &amp; DNS</b></sub></td>
+      <td align="center"><img src="docs/screenshots/handle-studio.webp" width="185" alt="Control Handle Studio" /><br /><sub><b>Control Handle Studio</b></sub></td>
+      <td align="center"><img src="docs/screenshots/drawer-bottom-oled.webp" width="185" alt="OLED Black Session Toolbar" /><br /><sub><b>Session Toolbar</b></sub></td>
     </tr>
   </table>
 </div>
