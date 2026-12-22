@@ -8,7 +8,10 @@ class AppLinks {
   static const String githubProfile = 'https://github.com/jinsu-2005';
   static const String githubRepo = 'https://github.com/jinsu-2005/Web2Dock';
   static const String website = 'https://jinsu-2005.github.io/Web2Dock/';
-  static const String catalogRepo = 'https://github.com/jinsu-2005/web2dock-catalog';
+  static const String catalogDirectory =
+      'https://jinsu-2005.github.io/web2dock-catalog/#top';
+  static const String catalogRepo =
+      'https://github.com/jinsu-2005/web2dock-catalog';
   static const String githubReleases = '$githubRepo/releases';
   static const String githubIssues = '$githubRepo/issues';
   static const String githubLatestReleaseApi =

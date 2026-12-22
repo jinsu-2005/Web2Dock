@@ -662,7 +662,7 @@ class _AdvancedSettingsScreenState
                 icon: Icons.manage_accounts_rounded,
                 badgeColor: const Color(0xFF8B5CF6),
                 title: 'Permissions',
-                caption: 'Device & per-site access',
+                caption: 'Off by default · Per-site controls',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => const WebsitePermissionsScreen(),
@@ -904,7 +904,7 @@ class _AdvancedSettingsScreenState
                 icon: Icons.info_outline_rounded,
                 badgeColor: const Color(0xFF6366F1),
                 title: '${AppLinks.appName} v${AppLinks.appVersion}',
-                caption: 'GitHub, Releases, Issues & Sponsor',
+                caption: 'Website, Catalog, Releases & Sponsor',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const AboutScreen()),
                 ),

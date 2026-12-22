@@ -21,7 +21,24 @@
     applyTheme(next);
   });
 
-  // 2. Interactive Control Handle 2.0 Sandbox
+  // 2. Seamless One-Tap Add Catalog Feed to Web2Dock Android App
+  const urlInput = document.getElementById("catalogUrlInput");
+  const openInAppBtn = document.getElementById("openInAppBtn");
+  const statusNote = document.getElementById("quickAddStatus");
+
+  openInAppBtn?.addEventListener("click", () => {
+    const raw = (urlInput?.value || "").trim();
+    const target = raw || "https://github.com/jinsu-2005/web2dock-catalog/blob/main/catalog.json";
+    if (!/^https?:\/\//i.test(target)) {
+      if (statusNote) statusNote.textContent = "Enter a valid https:// catalog JSON URL.";
+      return;
+    }
+    const deepLink = `web2dock://catalog?url=${encodeURIComponent(target)}`;
+    if (statusNote) statusNote.textContent = "Opening Web2Dock to preview and add this catalog...";
+    window.location.href = deepLink;
+  });
+
+  // 3. Interactive Control Handle 2.0 Sandbox
   const handle = document.getElementById("demoHandle");
   const handleIcon = document.getElementById("demoHandleIcon");
   const shieldBadge = document.getElementById("demoShieldBadge");
@@ -31,9 +48,8 @@
 
   const state = {
     shape: "pill",
-    effect: "glass",
     anchor: "top",
-    panelColor: "#0A1628",
+    panelColor: "#000000",
     open: false,
   };
 
@@ -48,7 +64,7 @@
 
   function renderSandbox() {
     if (!handle || !drawer) return;
-    handle.className = `demo-handle shape-${state.shape} effect-${state.effect} anchor-${state.anchor}`;
+    handle.className = `demo-handle shape-${state.shape} effect-glass anchor-${state.anchor}`;
     const iconClass = iconForAnchor(state.anchor, state.shape);
     if (handleIcon) {
       handleIcon.className = iconClass;
@@ -64,9 +80,7 @@
     handle.style.opacity = state.open ? "0" : "1";
     handle.style.pointerEvents = state.open ? "none" : "auto";
     if (statusEl) {
-      statusEl.textContent = state.open
-        ? "Expanded panel active. Tap close to hide."
-        : "Tap the handle to expand the panel";
+      statusEl.textContent = state.open ? "Tap arrow to close" : "Tap the handle to expand";
     }
   }
 
@@ -85,14 +99,13 @@
         state.open = true;
       } else {
         state[key] = val;
-        if (autoOpen === false) state.open = false;
+        if (!autoOpen) state.open = false;
       }
       renderSandbox();
     });
   }
 
   bindChips("shapeChips", "shape", false);
-  bindChips("effectChips", "effect", false);
   bindChips("anchorChips", "anchor", false);
   bindChips("panelColorChips", "panel", true);
 
@@ -107,42 +120,4 @@
   });
 
   renderSandbox();
-
-  // 3. Copy Catalog JSON snippet
-  const copyBtn = document.getElementById("copySchemaBtn");
-  const snippet = document.getElementById("catalogSnippet");
-  copyBtn?.addEventListener("click", async () => {
-    if (!snippet) return;
-    try {
-      await navigator.clipboard.writeText(snippet.textContent || "");
-      const span = copyBtn.querySelector("span");
-      if (span) {
-        span.textContent = "Copied";
-        setTimeout(() => {
-          span.textContent = "Copy";
-        }, 1600);
-      }
-    } catch {
-      // Clipboard API unavailable
-    }
-  });
-
-  // 4. Lightweight IntersectionObserver scroll reveal (zero scroll listeners)
-  const reveals = document.querySelectorAll(".reveal");
-  if ("IntersectionObserver" in window && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    const io = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add("visible");
-            io.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.12 }
-    );
-    reveals.forEach((el) => io.observe(el));
-  } else {
-    reveals.forEach((el) => el.classList.add("visible"));
-  }
 })();

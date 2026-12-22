@@ -45,9 +45,9 @@ class AppPermissions {
   factory AppPermissions.initial() {
     return const AppPermissions(
       defaultPermissions: {
-        WebPermissionResources.camera: PermissionState.prompt,
-        WebPermissionResources.microphone: PermissionState.prompt,
-        WebPermissionResources.location: PermissionState.prompt,
+        WebPermissionResources.camera: PermissionState.denied,
+        WebPermissionResources.microphone: PermissionState.denied,
+        WebPermissionResources.location: PermissionState.denied,
         WebPermissionResources.protectedMedia: PermissionState.prompt,
       },
       sitePermissions: {},
@@ -170,7 +170,10 @@ class PermissionsNotifier extends StateNotifier<AppPermissions> {
     if (siteMap != null && siteMap.containsKey(resource)) {
       return siteMap[resource]!;
     }
-    return state.defaultPermissions[resource] ?? PermissionState.prompt;
+    return state.defaultPermissions[resource] ??
+        (resource == WebPermissionResources.protectedMedia
+            ? PermissionState.prompt
+            : PermissionState.denied);
   }
 }
 

@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/widgets/app_toast.dart';
 import '../../../platform/system_channel.dart';
 import 'permissions_provider.dart';
 
+/// Privacy-first permissions screen.
+///
+/// Camera, Microphone, and Location are OFF by default and Web2Dock never
+/// prompts for Android OS permissions up front. Switching a permission to
+/// "Ask when requested" only triggers a prompt if a website actually asks.
 class WebsitePermissionsScreen extends ConsumerStatefulWidget {
   const WebsitePermissionsScreen({super.key});
 
@@ -16,13 +20,6 @@ class _WebsitePermissionsScreenState
     extends ConsumerState<WebsitePermissionsScreen>
     with WidgetsBindingObserver {
   Map<String, String> _osStatuses = const {};
-  bool _loadingOs = true;
-
-  static const _osResources = [
-    WebPermissionResources.camera,
-    WebPermissionResources.microphone,
-    WebPermissionResources.location,
-  ];
 
   @override
   void initState() {
@@ -39,7 +36,6 @@ class _WebsitePermissionsScreenState
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Refresh live Android OS permission states immediately when returning from App Settings
     if (state == AppLifecycleState.resumed) {
       _refreshOsStatuses();
     }
@@ -48,58 +44,7 @@ class _WebsitePermissionsScreenState
   Future<void> _refreshOsStatuses() async {
     final map = await SystemChannel.getOsPermissionStatuses();
     if (mounted) {
-      setState(() {
-        _osStatuses = map;
-        _loadingOs = false;
-      });
-    }
-  }
-
-  Future<void> _handleOsPermissionTap(String resource) async {
-    final current = _osStatuses[resource] ?? 'not_asked';
-    if (current == 'granted') {
-      await SystemChannel.openAppSettings();
-      return;
-    }
-    if (current == 'permanently_denied') {
-      await _showBlockedInSettingsDialog(resource);
-      return;
-    }
-
-    final result = await SystemChannel.requestOsPermission(resource);
-    await _refreshOsStatuses();
-    if (!mounted) return;
-
-    if (result == 'permanently_denied') {
-      await _showBlockedInSettingsDialog(resource);
-    } else if (result == 'denied') {
-      showAppToast(context, '$resource permission denied.');
-    }
-  }
-
-  Future<void> _showBlockedInSettingsDialog(String resource) async {
-    final open = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('$resource Blocked'),
-        content: Text(
-          '$resource was permanently denied in Android Settings. '
-          'Open App Settings → Permissions to enable it.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Open Settings'),
-          ),
-        ],
-      ),
-    );
-    if (open == true) {
-      await SystemChannel.openAppSettings();
+      setState(() => _osStatuses = map);
     }
   }
 
@@ -124,25 +69,42 @@ class _WebsitePermissionsScreenState
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
         children: [
-          // ── Device Permissions (Android OS Level) ─────────────────────────
-          const _Header('Device Permissions'),
-          Card(
-            margin: EdgeInsets.zero,
-            clipBehavior: Clip.antiAlias,
-            child: Column(
+          // Compact privacy note (never nags user to pre-grant permissions)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: scheme.outlineVariant.withValues(alpha: 0.45),
+              ),
+            ),
+            child: Row(
               children: [
-                for (var i = 0; i < _osResources.length; i++) ...[
-                  if (i > 0) const Divider(height: 1, indent: 60),
-                  _buildOsTile(_osResources[i], scheme),
-                ],
+                Icon(
+                  Icons.shield_outlined,
+                  size: 20,
+                  color: scheme.primary,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Camera, Mic, and Location stay off by default. Android only asks if you turn one on and a site requests it.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: scheme.onSurfaceVariant,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
 
-          // ── Website Default Rules ─────────────────────────────────────────
-          const _Header('Website Defaults'),
+          // ── Site Access Controls ──────────────────────────────────────────
+          const _Header('Site Access'),
           Card(
             margin: EdgeInsets.zero,
             clipBehavior: Clip.antiAlias,
@@ -150,46 +112,19 @@ class _WebsitePermissionsScreenState
               children: [
                 for (var i = 0; i < WebPermissionResources.all.length; i++) ...[
                   if (i > 0) const Divider(height: 1, indent: 60),
-                  ListTile(
-                    leading: Icon(
-                      _iconFor(WebPermissionResources.all[i]),
-                      color: scheme.primary,
-                    ),
-                    title: Text(
+                  _buildResourceRow(
+                    resource: WebPermissionResources.all[i],
+                    state: permissions
+                            .defaultPermissions[WebPermissionResources.all[i]] ??
+                        (WebPermissionResources.all[i] ==
+                                WebPermissionResources.protectedMedia
+                            ? PermissionState.prompt
+                            : PermissionState.denied),
+                    osStatus: _osStatuses[WebPermissionResources.all[i]],
+                    scheme: scheme,
+                    onToggle: (enabled) => notifier.setDefaultPermission(
                       WebPermissionResources.all[i],
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    trailing: DropdownButton<PermissionState>(
-                      value:
-                          permissions.defaultPermissions[WebPermissionResources
-                              .all[i]] ??
-                          PermissionState.prompt,
-                      underline: const SizedBox(),
-                      items: const [
-                        DropdownMenuItem(
-                          value: PermissionState.prompt,
-                          child: Text('Ask'),
-                        ),
-                        DropdownMenuItem(
-                          value: PermissionState.granted,
-                          child: Text('Allow'),
-                        ),
-                        DropdownMenuItem(
-                          value: PermissionState.denied,
-                          child: Text('Block'),
-                        ),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) {
-                          notifier.setDefaultPermission(
-                            WebPermissionResources.all[i],
-                            v,
-                          );
-                        }
-                      },
+                      enabled ? PermissionState.prompt : PermissionState.denied,
                     ),
                   ),
                 ],
@@ -197,9 +132,9 @@ class _WebsitePermissionsScreenState
             ),
           ),
 
-          // ── Per-Site Overrides ────────────────────────────────────────────
+          // ── Saved Per-Site Overrides ──────────────────────────────────────
           if (permissions.sitePermissions.isNotEmpty) ...[
-            const _Header('Per-Site'),
+            const _Header('Saved Sites'),
             Card(
               margin: EdgeInsets.zero,
               clipBehavior: Clip.antiAlias,
@@ -255,7 +190,7 @@ class _WebsitePermissionsScreenState
                               },
                             ),
                             IconButton(
-                              tooltip: 'Reset',
+                              tooltip: 'Remove',
                               icon: Icon(
                                 Icons.delete_outline_rounded,
                                 size: 20,
@@ -278,30 +213,79 @@ class _WebsitePermissionsScreenState
     );
   }
 
-  Widget _buildOsTile(String resource, ColorScheme scheme) {
-    final status = _osStatuses[resource] ?? 'not_asked';
-    final (label, color, actionText) = switch (status) {
-      'granted' => ('Allowed', const Color(0xFF22C55E), 'Manage'),
-      'permanently_denied' => ('Blocked in Settings', scheme.error, 'Fix'),
-      'denied' => ('Denied', const Color(0xFFF59E0B), 'Allow'),
-      _ => ('Ask when needed', scheme.onSurfaceVariant, 'Grant'),
-    };
+  Widget _buildResourceRow({
+    required String resource,
+    required PermissionState state,
+    required String? osStatus,
+    required ColorScheme scheme,
+    required ValueChanged<bool> onToggle,
+  }) {
+    final isAskEnabled = state != PermissionState.denied;
+    String subtitle;
+    Color subtitleColor = scheme.onSurfaceVariant;
 
-    return ListTile(
-      leading: Icon(_iconFor(resource), color: color),
-      title: Text(
-        resource,
-        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+    if (!isAskEnabled) {
+      subtitle = osStatus == 'granted'
+          ? 'Off · Allowed in Android Settings'
+          : 'Off';
+    } else if (osStatus == 'permanently_denied') {
+      subtitle = 'Blocked in Android Settings';
+      subtitleColor = scheme.error;
+    } else {
+      subtitle = 'Ask when a site requests';
+    }
+
+    return InkWell(
+      onTap: () => onToggle(!isAskEnabled),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: (isAskEnabled ? scheme.primary : scheme.onSurfaceVariant)
+                    .withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                _iconFor(resource),
+                size: 18,
+                color: isAskEnabled ? scheme.primary : scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    resource,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    style: TextStyle(fontSize: 11.5, color: subtitleColor),
+                  ),
+                ],
+              ),
+            ),
+            if (isAskEnabled && osStatus == 'permanently_denied')
+              const TextButton(
+                onPressed: SystemChannel.openAppSettings,
+                child: Text(
+                  'Settings',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            Switch(value: isAskEnabled, onChanged: onToggle),
+          ],
+        ),
       ),
-      subtitle: Text(
-        _loadingOs ? 'Checking…' : label,
-        style: TextStyle(fontSize: 11.5, color: color),
-      ),
-      trailing: TextButton(
-        onPressed: _loadingOs ? null : () => _handleOsPermissionTap(resource),
-        child: Text(actionText, style: const TextStyle(fontWeight: FontWeight.w700)),
-      ),
-      onTap: _loadingOs ? null : () => _handleOsPermissionTap(resource),
     );
   }
 

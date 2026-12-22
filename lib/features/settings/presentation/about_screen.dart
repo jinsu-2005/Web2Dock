@@ -107,17 +107,17 @@ class AboutScreen extends StatelessWidget {
                 ),
                 Divider(height: 1, indent: 64),
                 _AboutLinkRow(
+                  icon: Icons.explore_outlined,
+                  badgeColor: Color(0xFFA855F7),
+                  title: 'Web2Dock Catalog Directory',
+                  url: AppLinks.catalogDirectory,
+                ),
+                Divider(height: 1, indent: 64),
+                _AboutLinkRow(
                   icon: Icons.code_rounded,
                   badgeColor: Color(0xFF6366F1),
                   title: 'GitHub Repository',
                   url: AppLinks.githubRepo,
-                ),
-                Divider(height: 1, indent: 64),
-                _AboutLinkRow(
-                  icon: Icons.extension_outlined,
-                  badgeColor: Color(0xFFA855F7),
-                  title: 'Catalog Repository',
-                  url: AppLinks.catalogRepo,
                 ),
                 Divider(height: 1, indent: 64),
                 _AboutLinkRow(

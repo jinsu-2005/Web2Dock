@@ -121,6 +121,26 @@ void main() {
   });
 
   group('AppPermissions & PermissionsNotifier', () {
+    test('keeps Camera, Microphone, and Location off by default', () {
+      final initial = AppPermissions.initial();
+      expect(
+        initial.defaultPermissions[WebPermissionResources.camera],
+        PermissionState.denied,
+      );
+      expect(
+        initial.defaultPermissions[WebPermissionResources.microphone],
+        PermissionState.denied,
+      );
+      expect(
+        initial.defaultPermissions[WebPermissionResources.location],
+        PermissionState.denied,
+      );
+      expect(
+        initial.defaultPermissions[WebPermissionResources.protectedMedia],
+        PermissionState.prompt,
+      );
+    });
+
     test('migrates legacy webfusex_permissions and strips removed phantom resources', () async {
       SharedPreferences.setMockInitialValues({
         'webfusex_permissions': jsonEncode({
