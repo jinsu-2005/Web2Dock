@@ -13,6 +13,7 @@ import '../../../platform/system_channel.dart';
 import '../../../platform/web_engine_channel.dart';
 import '../../settings/domain/app_settings.dart';
 import '../../settings/presentation/app_settings_provider.dart';
+import '../../settings/presentation/handle_customizer_screen.dart';
 import '../../settings/presentation/permissions_provider.dart';
 import '../../website_app/domain/web_app.dart';
 import '../../website_app/presentation/app_settings_sheet.dart';
@@ -21,6 +22,7 @@ import '../../website_library/presentation/default_library_provider.dart';
 import '../../website_onboarding/presentation/edit_website_screen.dart';
 import 'blocked_requests_sheet.dart';
 import 'web_engine_view.dart';
+import 'widgets/floating_control_handle.dart';
 
 /// Renders any installed WebApp (or catalog preview via `preview_<id>`) as a
 /// standalone native-like app experience with a single mounted WebView instance.
@@ -257,6 +259,34 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
       _findActiveMatch = 0;
       _findTotalMatches = 0;
     });
+  }
+
+  void _handleNotchLongPress(
+    String action,
+    WebApp app,
+    AppSettings settings,
+  ) {
+    HapticFeedback.mediumImpact();
+    switch (action) {
+      case 'back':
+        if (_canGoBack) {
+          _channel?.goBack();
+        } else {
+          showAppToast(context, 'No previous page');
+        }
+      case 'reload':
+        _channel?.reload();
+      case 'pip':
+        _enterVideoPiP();
+      case 'shield':
+        _toggleShield(app, settings);
+      case 'home':
+        if (Navigator.of(context).canPop()) {
+          context.pop();
+        } else {
+          context.go('/');
+        }
+    }
   }
 
   Future<void> _enterVideoPiP() async {
@@ -608,6 +638,8 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
 
     final isShortcutMode = !Navigator.of(context).canPop();
     final shouldInterceptPop = _isFullscreen || _findBarVisible || _controlsVisible || _canGoBack;
+    final dockBottom = settings.notchAnchor == 'bottom' ||
+        (settings.notchAnchor == 'free' && settings.notchPosY > 0.72);
 
     // Biometric lock gate
     if (currentApp.isBiometricLocked && !_biometricUnlocked) {
@@ -953,57 +985,34 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
                   ),
                 ),
 
-              // Accessible Top Notch Trigger (48dp touch target wrapper!)
+              // Customizable Floating / Edge-Docked Control Handle
               if (!_isFullscreen && !_controlsVisible && !_findBarVisible && !_isInPiP && !settings.hideNotch)
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: Center(
-                    child: Semantics(
-                      button: true,
-                      label: 'Open Web2Dock toolbar',
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: _toggleControls,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                          child: Container(
-                            width: settings.notchAppearance == 'dot'
-                                ? 32
-                                : settings.notchAppearance == 'bar'
-                                    ? 104
-                                    : 68,
-                            height: settings.notchAppearance == 'dot'
-                                ? 32
-                                : settings.notchAppearance == 'bar'
-                                    ? 8
-                                    : 22,
-                            decoration: BoxDecoration(
-                              color: scheme.surfaceContainerHigh
-                                  .withValues(alpha: settings.notchTransparency),
-                              borderRadius: settings.notchAppearance == 'dot'
-                                  ? BorderRadius.circular(18)
-                                  : const BorderRadius.vertical(bottom: Radius.circular(12)),
-                              border: Border.all(
-                                color: scheme.outlineVariant
-                                    .withValues(alpha: 0.4 * settings.notchTransparency),
-                              ),
+                Positioned.fill(
+                  child: FloatingControlHandle(
+                    settings: settings,
+                    siteThemeColor: themeColor,
+                    faviconUrl: currentApp.faviconUrl,
+                    customIconPath: currentApp.customIconPath,
+                    fallbackLabel: currentApp.effectiveDisplayName,
+                    blockedCount: _blockedCount,
+                    shieldEnabled: effectiveShield,
+                    onTap: _toggleControls,
+                    onLongPress: settings.notchLongPressAction == 'none'
+                        ? null
+                        : () => _handleNotchLongPress(
+                              settings.notchLongPressAction,
+                              currentApp,
+                              settings,
                             ),
-                            child: settings.notchAppearance != 'bar'
-                                ? Icon(
-                                    settings.notchAppearance == 'dot'
-                                        ? Icons.menu_rounded
-                                        : Icons.keyboard_arrow_down_rounded,
-                                    color: scheme.onSurface
-                                        .withValues(alpha: settings.notchTransparency),
-                                    size: 18,
-                                  )
-                                : null,
-                          ),
-                        ),
-                      ),
-                    ),
+                    onPositionChanged: (anchor, posX, posY) {
+                      ref.read(appSettingsProvider.notifier).updateSettings(
+                            settings.copyWith(
+                              notchAnchor: anchor,
+                              notchPosX: posX,
+                              notchPosY: posY,
+                            ),
+                          );
+                    },
                   ),
                 ),
 
@@ -1017,15 +1026,16 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
                   ),
                 ),
 
-              // Slide-down Control Drawer
+              // Slide-down / Slide-up Control Drawer
               if (_controlsVisible && !_isFullscreen)
                 Positioned(
-                  top: 0,
+                  top: dockBottom ? null : 0,
+                  bottom: dockBottom ? 0 : null,
                   left: 0,
                   right: 0,
                   child: SizeTransition(
                     sizeFactor: _drawerAnim,
-                    axisAlignment: -1,
+                    axisAlignment: dockBottom ? 1 : -1,
                     child: _ControlDrawer(
                       app: currentApp,
                       pageTitle: _pageTitle,
@@ -1041,6 +1051,7 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
                       isLoading: _isLoading,
                       isPreview: _isPreviewSession,
                       showBackToLibrary: !isShortcutMode,
+                      dockedAtBottom: dockBottom,
                       onNavigate: _navigateTo,
                       onBackToLibrary: () =>
                           Navigator.of(context).canPop() ? context.pop() : context.go('/'),
@@ -1073,6 +1084,14 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
                       onShowSettings: () {
                         _hideControls();
                         _showAppSettings(context, currentApp);
+                      },
+                      onCustomizeHandle: () {
+                        _hideControls();
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const HandleCustomizerScreen(),
+                          ),
+                        );
                       },
                       onClose: _hideControls,
                     ),
@@ -1241,6 +1260,7 @@ class _ControlDrawer extends StatelessWidget {
   final bool isLoading;
   final bool isPreview;
   final bool showBackToLibrary;
+  final bool dockedAtBottom;
   final ValueChanged<String> onNavigate;
   final VoidCallback onBackToLibrary;
   final VoidCallback onWebBack;
@@ -1256,6 +1276,7 @@ class _ControlDrawer extends StatelessWidget {
   final VoidCallback onShare;
   final VoidCallback onOpenExternal;
   final VoidCallback onShowSettings;
+  final VoidCallback onCustomizeHandle;
   final VoidCallback onClose;
 
   const _ControlDrawer({
@@ -1273,6 +1294,7 @@ class _ControlDrawer extends StatelessWidget {
     required this.isLoading,
     required this.isPreview,
     required this.showBackToLibrary,
+    this.dockedAtBottom = false,
     required this.onNavigate,
     required this.onBackToLibrary,
     required this.onWebBack,
@@ -1288,6 +1310,7 @@ class _ControlDrawer extends StatelessWidget {
     required this.onShare,
     required this.onOpenExternal,
     required this.onShowSettings,
+    required this.onCustomizeHandle,
     required this.onClose,
   });
 
@@ -1299,7 +1322,9 @@ class _ControlDrawer extends StatelessWidget {
     return Material(
       color: scheme.surfaceContainer,
       elevation: 12,
-      borderRadius: const BorderRadius.vertical(bottom: Radius.circular(22)),
+      borderRadius: dockedAtBottom
+          ? const BorderRadius.vertical(top: Radius.circular(22))
+          : const BorderRadius.vertical(bottom: Radius.circular(22)),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 14),
         child: Column(
@@ -1344,8 +1369,17 @@ class _ControlDrawer extends StatelessWidget {
                   ),
                 ),
                 IconButton(
+                  tooltip: 'Customize handle',
+                  icon: const Icon(Icons.auto_awesome_outlined, size: 20),
+                  onPressed: onCustomizeHandle,
+                ),
+                IconButton(
                   tooltip: 'Close toolbar',
-                  icon: const Icon(Icons.keyboard_arrow_up_rounded),
+                  icon: Icon(
+                    dockedAtBottom
+                        ? Icons.keyboard_arrow_down_rounded
+                        : Icons.keyboard_arrow_up_rounded,
+                  ),
                   onPressed: onClose,
                 ),
               ],

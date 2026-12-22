@@ -19,8 +19,10 @@ import '../domain/app_settings.dart';
 import 'about_screen.dart';
 import 'app_settings_provider.dart';
 import 'filter_lists_screen.dart';
+import 'handle_customizer_screen.dart';
 import 'permissions_provider.dart';
 import 'website_permissions_screen.dart';
+import '../../web_engine/presentation/widgets/floating_control_handle.dart';
 
 class AdvancedSettingsScreen extends ConsumerStatefulWidget {
   const AdvancedSettingsScreen({super.key});
@@ -754,99 +756,29 @@ class _AdvancedSettingsScreenState
             ],
           ),
 
-          // ── Top Handle ────────────────────────────────────────────────────
-          const _Section('Top Handle'),
+          // ── Control Handle ────────────────────────────────────────────────
+          const _Section('Control Handle'),
           _SettingsGroup(
             children: [
               _ToggleRow(
-                icon: Icons.visibility_off_outlined,
-                badgeColor: const Color(0xFF64748B),
-                title: 'Hide Top Handle',
-                value: settings.hideNotch,
+                icon: Icons.touch_app_rounded,
+                badgeColor: const Color(0xFF6366F1),
+                title: 'Show Control Handle',
+                value: !settings.hideNotch,
                 onChanged: (v) =>
-                    notifier.updateSettings(settings.copyWith(hideNotch: v)),
+                    notifier.updateSettings(settings.copyWith(hideNotch: !v)),
               ),
               if (!settings.hideNotch) ...[
                 const _GroupDivider(),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    children: [
-                      const _IconBadge(
-                        icon: Icons.tune_rounded,
-                        color: Color(0xFF818CF8),
-                      ),
-                      const SizedBox(width: 14),
-                      const Expanded(
-                        child: Text(
-                          'Handle Style',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      DropdownButton<String>(
-                        value: settings.notchAppearance,
-                        underline: const SizedBox(),
-                        items: const [
-                          DropdownMenuItem(value: 'pill', child: Text('Pill')),
-                          DropdownMenuItem(value: 'bar', child: Text('Bar')),
-                          DropdownMenuItem(value: 'dot', child: Text('Dot')),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) {
-                            notifier.updateSettings(
-                              settings.copyWith(notchAppearance: v),
-                            );
-                          }
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                const _GroupDivider(),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          const _IconBadge(
-                            icon: Icons.opacity_rounded,
-                            color: Color(0xFF94A3B8),
-                          ),
-                          const SizedBox(width: 14),
-                          const Expanded(
-                            child: Text(
-                              'Handle Opacity',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          Text(
-                            '${(settings.notchTransparency * 100).round()}%',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: scheme.primary,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Slider(
-                        value: settings.notchTransparency,
-                        min: 0.15,
-                        max: 1.0,
-                        onChanged: (v) => notifier.updateSettings(
-                          settings.copyWith(notchTransparency: v),
-                        ),
-                      ),
-                    ],
+                _ActionRow(
+                  icon: Icons.auto_awesome_rounded,
+                  badgeColor: const Color(0xFF818CF8),
+                  title: 'Customize Handle',
+                  caption: HandleStyleLabels.summary(settings),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const HandleCustomizerScreen(),
+                    ),
                   ),
                 ),
               ],

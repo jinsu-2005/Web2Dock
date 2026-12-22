@@ -226,137 +226,194 @@ class CatalogAppCard extends StatelessWidget {
       );
     }
 
+    void showCatalogGridActions() {
+      showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (sheetCtx) {
+          final sheetScheme = Theme.of(sheetCtx).colorScheme;
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      AppIconAvatar(
+                        faviconUrl: favicon,
+                        themeColor: themeColor,
+                        size: 44,
+                        borderRadius: 12,
+                        fallbackLabel: displayTitle,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    displayTitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 16,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                _HealthDot(status: item.metadata.health),
+                              ],
+                            ),
+                            Text(
+                              item.config.description ?? host,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: sheetScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  ListTile(
+                    leading: const Icon(Icons.visibility_outlined),
+                    title: const Text(
+                      'Open Preview',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      onPreview();
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.add_circle_outline_rounded),
+                    title: const Text(
+                      'Add to My Apps',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      onInstall();
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.add_to_home_screen_rounded),
+                    title: const Text(
+                      'Add & Pin Shortcut',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      onPinShortcut();
+                    },
+                  ),
+                  if (hasScheduleAction)
+                    ListTile(
+                      leading: const Icon(Icons.calendar_today_rounded),
+                      title: const Text(
+                        'Open Schedule',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        onOpenSchedule?.call();
+                      },
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    }
+
     if (isGridMode) {
       return Card(
         margin: EdgeInsets.zero,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onPreview,
+          onLongPress: showCatalogGridActions,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
+            padding: const EdgeInsets.fromLTRB(10, 12, 10, 10),
             child: Stack(
               children: [
-                Column(
-                  children: [
-                    const SizedBox(height: 2),
-                    AppIconAvatar(
-                      faviconUrl: favicon,
-                      themeColor: themeColor,
-                      size: 44,
-                      borderRadius: 12,
-                      fallbackLabel: displayTitle,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      displayTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13,
+                Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      AppIconAvatar(
+                        faviconUrl: favicon,
+                        themeColor: themeColor,
+                        size: 52,
+                        borderRadius: 14,
+                        fallbackLabel: displayTitle,
                       ),
-                    ),
-                    Text(
-                      host,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                    if (hasScheduleAction)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(6),
-                          onTap: onOpenSchedule,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: scheme.primaryContainer,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.calendar_today_rounded,
-                                  size: 10,
-                                  color: scheme.onPrimaryContainer,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Schedule',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    color: scheme.onPrimaryContainer,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      )
-                    else if (visibleBadges.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.secondaryContainer,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            visibleBadges.first,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              color: scheme.onSecondaryContainer,
-                            ),
-                          ),
+                      const SizedBox(height: 8),
+                      Text(
+                        displayTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12.5,
                         ),
                       ),
-                    const Spacer(),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 30,
-                      child: FilledButton.tonal(
-                        onPressed: onInstall,
-                        style: FilledButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: EdgeInsets.zero,
-                        ),
-                        child: const Text(
-                          'Add',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
                 Positioned(
-                  top: 2,
-                  left: 2,
+                  top: 0,
+                  left: 0,
                   child: _HealthDot(status: item.metadata.health),
                 ),
                 Positioned(
-                  top: -8,
-                  right: -10,
-                  child: buildOverflowMenu(iconSize: 18),
+                  top: -2,
+                  right: -2,
+                  child: Tooltip(
+                    message: 'Add to My Apps',
+                    child: Material(
+                      color: scheme.primaryContainer.withValues(alpha: 0.85),
+                      shape: const CircleBorder(),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: onInstall,
+                        customBorder: const CircleBorder(),
+                        child: SizedBox(
+                          width: 26,
+                          height: 26,
+                          child: Icon(
+                            Icons.add_rounded,
+                            size: 16,
+                            color: scheme.onPrimaryContainer,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),

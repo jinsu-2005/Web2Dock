@@ -19,7 +19,61 @@ void main() {
       expect(decoded.themeMode, ThemeMode.light);
       expect(decoded.defaultTextZoom, 160);
       expect(decoded.autoRefreshInterval, 5);
-      expect(decoded.notchTransparency, 0.15);
+      expect(decoded.notchTransparency, 0.10);
+    });
+
+    test('persists and normalizes Control Handle 2.0 customization fields', () {
+      final legacy = AppSettings.fromJson({
+        'notchAppearance': 'dot',
+        'notchEffect': 'invalid_fx',
+        'notchColorMode': 'invalid_color',
+        'notchIconStyle': 'invalid_icon',
+        'notchSize': 'giant',
+        'notchAnchor': 'nowhere',
+        'notchPosX': 5.0,
+        'notchPosY': -2.0,
+        'notchLongPressAction': 'self_destruct',
+      });
+
+      expect(legacy.notchAppearance, 'orb');
+      expect(legacy.notchEffect, 'glass');
+      expect(legacy.notchColorMode, 'theme');
+      expect(legacy.notchIconStyle, 'chevron');
+      expect(legacy.notchSize, 'medium');
+      expect(legacy.notchAnchor, 'top');
+      expect(legacy.notchPosX, 1.0);
+      expect(legacy.notchPosY, 0.0);
+      expect(legacy.notchLongPressAction, 'back');
+
+      const custom = AppSettings(
+        notchAppearance: 'capsule',
+        notchEffect: 'glow',
+        notchColorMode: 'accent',
+        notchIconStyle: 'favicon',
+        notchSize: 'large',
+        notchAnchor: 'right',
+        notchPosX: 1.0,
+        notchPosY: 0.42,
+        notchTransparency: 0.85,
+        notchDraggable: false,
+        notchSnapToEdge: false,
+        notchAutoFade: true,
+        notchLongPressAction: 'pip',
+      );
+      final roundTrip = AppSettings.fromJson(custom.toJson());
+      expect(roundTrip.notchAppearance, 'capsule');
+      expect(roundTrip.notchEffect, 'glow');
+      expect(roundTrip.notchColorMode, 'accent');
+      expect(roundTrip.notchIconStyle, 'favicon');
+      expect(roundTrip.notchSize, 'large');
+      expect(roundTrip.notchAnchor, 'right');
+      expect(roundTrip.notchPosX, 1.0);
+      expect(roundTrip.notchPosY, 0.42);
+      expect(roundTrip.notchTransparency, 0.85);
+      expect(roundTrip.notchDraggable, isFalse);
+      expect(roundTrip.notchSnapToEdge, isFalse);
+      expect(roundTrip.notchAutoFade, isTrue);
+      expect(roundTrip.notchLongPressAction, 'pip');
     });
 
     test('migrates legacy webnest_app_settings key to web2dock_app_settings', () async {

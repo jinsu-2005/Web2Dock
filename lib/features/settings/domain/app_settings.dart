@@ -10,11 +10,22 @@ class AppSettings {
   final AppDefaultMode defaultMode;
   final int defaultTextZoom;
 
-  // ── Gestures & Navigation Notch ────────────────────────────────────────────
+  // ── Gestures & Navigation Handle ───────────────────────────────────────────
   final bool twoFingerReloadEnabled;
   final bool hideNotch;
   final double notchTransparency;
   final String notchAppearance;
+  final String notchEffect;
+  final String notchColorMode;
+  final String notchIconStyle;
+  final String notchSize;
+  final String notchAnchor;
+  final double notchPosX;
+  final double notchPosY;
+  final bool notchDraggable;
+  final bool notchSnapToEdge;
+  final bool notchAutoFade;
+  final String notchLongPressAction;
 
   // ── Privacy & Security ─────────────────────────────────────────────────────
   final bool javascriptEnabled;
@@ -61,8 +72,19 @@ class AppSettings {
     this.defaultTextZoom = 100,
     this.twoFingerReloadEnabled = false,
     this.hideNotch = false,
-    this.notchTransparency = 0.65,
+    this.notchTransparency = 0.72,
     this.notchAppearance = 'pill',
+    this.notchEffect = 'glass',
+    this.notchColorMode = 'theme',
+    this.notchIconStyle = 'chevron',
+    this.notchSize = 'medium',
+    this.notchAnchor = 'top',
+    this.notchPosX = 0.5,
+    this.notchPosY = 0.0,
+    this.notchDraggable = true,
+    this.notchSnapToEdge = true,
+    this.notchAutoFade = false,
+    this.notchLongPressAction = 'back',
     this.javascriptEnabled = true,
     this.cookiesEnabled = true,
     this.thirdPartyCookiesEnabled = true,
@@ -102,6 +124,17 @@ class AppSettings {
     bool? hideNotch,
     double? notchTransparency,
     String? notchAppearance,
+    String? notchEffect,
+    String? notchColorMode,
+    String? notchIconStyle,
+    String? notchSize,
+    String? notchAnchor,
+    double? notchPosX,
+    double? notchPosY,
+    bool? notchDraggable,
+    bool? notchSnapToEdge,
+    bool? notchAutoFade,
+    String? notchLongPressAction,
     bool? javascriptEnabled,
     bool? cookiesEnabled,
     bool? thirdPartyCookiesEnabled,
@@ -142,6 +175,17 @@ class AppSettings {
       hideNotch: hideNotch ?? this.hideNotch,
       notchTransparency: notchTransparency ?? this.notchTransparency,
       notchAppearance: notchAppearance ?? this.notchAppearance,
+      notchEffect: notchEffect ?? this.notchEffect,
+      notchColorMode: notchColorMode ?? this.notchColorMode,
+      notchIconStyle: notchIconStyle ?? this.notchIconStyle,
+      notchSize: notchSize ?? this.notchSize,
+      notchAnchor: notchAnchor ?? this.notchAnchor,
+      notchPosX: notchPosX ?? this.notchPosX,
+      notchPosY: notchPosY ?? this.notchPosY,
+      notchDraggable: notchDraggable ?? this.notchDraggable,
+      notchSnapToEdge: notchSnapToEdge ?? this.notchSnapToEdge,
+      notchAutoFade: notchAutoFade ?? this.notchAutoFade,
+      notchLongPressAction: notchLongPressAction ?? this.notchLongPressAction,
       javascriptEnabled: javascriptEnabled ?? this.javascriptEnabled,
       cookiesEnabled: cookiesEnabled ?? this.cookiesEnabled,
       thirdPartyCookiesEnabled:
@@ -188,6 +232,17 @@ class AppSettings {
         'hideNotch': hideNotch,
         'notchTransparency': notchTransparency,
         'notchAppearance': notchAppearance,
+        'notchEffect': notchEffect,
+        'notchColorMode': notchColorMode,
+        'notchIconStyle': notchIconStyle,
+        'notchSize': notchSize,
+        'notchAnchor': notchAnchor,
+        'notchPosX': notchPosX,
+        'notchPosY': notchPosY,
+        'notchDraggable': notchDraggable,
+        'notchSnapToEdge': notchSnapToEdge,
+        'notchAutoFade': notchAutoFade,
+        'notchLongPressAction': notchLongPressAction,
         'javascriptEnabled': javascriptEnabled,
         'cookiesEnabled': cookiesEnabled,
         'thirdPartyCookiesEnabled': thirdPartyCookiesEnabled,
@@ -235,9 +290,48 @@ class AppSettings {
             json['twoFingerReloadEnabled'] as bool? ?? false,
         hideNotch: json['hideNotch'] as bool? ?? false,
         notchTransparency:
-            ((json['notchTransparency'] as num?)?.toDouble() ?? 0.65)
-                .clamp(0.15, 1.0),
-        notchAppearance: json['notchAppearance'] as String? ?? 'pill',
+            ((json['notchTransparency'] as num?)?.toDouble() ?? 0.72)
+                .clamp(0.10, 1.0),
+        notchAppearance: _normalizeNotchAppearance(
+          json['notchAppearance'] as String?,
+        ),
+        notchEffect: _validateOption(
+          json['notchEffect'] as String?,
+          const {'glass', 'glow', 'solid', 'minimal'},
+          'glass',
+        ),
+        notchColorMode: _validateOption(
+          json['notchColorMode'] as String?,
+          const {'theme', 'site', 'accent', 'mono'},
+          'theme',
+        ),
+        notchIconStyle: _validateOption(
+          json['notchIconStyle'] as String?,
+          const {'chevron', 'menu', 'spark', 'favicon', 'none'},
+          'chevron',
+        ),
+        notchSize: _validateOption(
+          json['notchSize'] as String?,
+          const {'small', 'medium', 'large'},
+          'medium',
+        ),
+        notchAnchor: _validateOption(
+          json['notchAnchor'] as String?,
+          const {'top', 'left', 'right', 'bottom', 'free'},
+          'top',
+        ),
+        notchPosX: ((json['notchPosX'] as num?)?.toDouble() ?? 0.5)
+            .clamp(0.0, 1.0),
+        notchPosY: ((json['notchPosY'] as num?)?.toDouble() ?? 0.0)
+            .clamp(0.0, 1.0),
+        notchDraggable: json['notchDraggable'] as bool? ?? true,
+        notchSnapToEdge: json['notchSnapToEdge'] as bool? ?? true,
+        notchAutoFade: json['notchAutoFade'] as bool? ?? false,
+        notchLongPressAction: _validateOption(
+          json['notchLongPressAction'] as String?,
+          const {'none', 'back', 'reload', 'pip', 'shield', 'home'},
+          'back',
+        ),
         javascriptEnabled: json['javascriptEnabled'] as bool? ?? true,
         cookiesEnabled: json['cookiesEnabled'] as bool? ?? true,
         thirdPartyCookiesEnabled:
@@ -328,6 +422,24 @@ class AppSettings {
       }
     }
     return parsed;
+  }
+
+  static String _normalizeNotchAppearance(String? raw) {
+    if (raw == 'dot') return 'orb';
+    return _validateOption(
+      raw,
+      const {'pill', 'edge_tab', 'orb', 'bar', 'capsule', 'squircle', 'ring'},
+      'pill',
+    );
+  }
+
+  static String _validateOption(
+    String? raw,
+    Set<String> allowed,
+    String fallback,
+  ) {
+    if (raw != null && allowed.contains(raw)) return raw;
+    return fallback;
   }
 }
 

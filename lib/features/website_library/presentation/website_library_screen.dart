@@ -942,10 +942,10 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             sliver: SliverGrid(
               gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 165,
+                maxCrossAxisExtent: 140,
                 mainAxisSpacing: 10,
                 crossAxisSpacing: 10,
-                mainAxisExtent: 178,
+                mainAxisExtent: 116,
               ),
               delegate: SliverChildBuilderDelegate((ctx, i) {
                 final item = items[i];
