@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../website_library/domain/library_models.dart';
 
 /// Global application settings for Web2Dock.
 /// Every single field here is wired to a live runtime behavior — zero phantom toggles.
@@ -48,6 +49,8 @@ class AppSettings {
   final bool restorePreviousSession;
   final String lastActiveAppId;
   final List<String> customCatalogUrls;
+  final List<CatalogFeedSource> catalogSources;
+  final bool showBuiltInCatalog;
   final bool autoCheckUpdates;
   final DateTime? lastUpdateCheckAt;
 
@@ -84,6 +87,8 @@ class AppSettings {
     this.restorePreviousSession = false,
     this.lastActiveAppId = '',
     this.customCatalogUrls = const [],
+    this.catalogSources = const [],
+    this.showBuiltInCatalog = true,
     this.autoCheckUpdates = true,
     this.lastUpdateCheckAt,
   });
@@ -121,6 +126,8 @@ class AppSettings {
     bool? restorePreviousSession,
     String? lastActiveAppId,
     List<String>? customCatalogUrls,
+    List<CatalogFeedSource>? catalogSources,
+    bool? showBuiltInCatalog,
     bool? autoCheckUpdates,
     DateTime? lastUpdateCheckAt,
   }) {
@@ -165,6 +172,8 @@ class AppSettings {
           restorePreviousSession ?? this.restorePreviousSession,
       lastActiveAppId: lastActiveAppId ?? this.lastActiveAppId,
       customCatalogUrls: customCatalogUrls ?? this.customCatalogUrls,
+      catalogSources: catalogSources ?? this.catalogSources,
+      showBuiltInCatalog: showBuiltInCatalog ?? this.showBuiltInCatalog,
       autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
       lastUpdateCheckAt: lastUpdateCheckAt ?? this.lastUpdateCheckAt,
     );
@@ -203,6 +212,8 @@ class AppSettings {
         'restorePreviousSession': restorePreviousSession,
         'lastActiveAppId': lastActiveAppId,
         'customCatalogUrls': customCatalogUrls,
+        'catalogSources': catalogSources.map((s) => s.toJson()).toList(),
+        'showBuiltInCatalog': showBuiltInCatalog,
         'autoCheckUpdates': autoCheckUpdates,
         'lastUpdateCheckAt': lastUpdateCheckAt?.toIso8601String(),
       };
@@ -277,11 +288,47 @@ class AppSettings {
                 ?.map((e) => e.toString())
                 .toList() ??
             const [],
+        catalogSources: _decodeCatalogSources(json),
+        showBuiltInCatalog: json['showBuiltInCatalog'] as bool? ?? true,
         autoCheckUpdates: json['autoCheckUpdates'] as bool? ?? true,
         lastUpdateCheckAt: json['lastUpdateCheckAt'] != null
             ? DateTime.tryParse(json['lastUpdateCheckAt'] as String)
             : null,
       );
+
+  static List<CatalogFeedSource> _decodeCatalogSources(
+    Map<String, dynamic> json,
+  ) {
+    final parsed = (json['catalogSources'] as List<dynamic>?)
+            ?.whereType<Map>()
+            .map((e) => CatalogFeedSource.fromJson(Map<String, dynamic>.from(e)))
+            .where((s) => s.id.isNotEmpty)
+            .toList() ??
+        <CatalogFeedSource>[];
+
+    // Migrate any legacy plain URL strings into CatalogFeedSource records
+    final legacyUrls = (json['customCatalogUrls'] as List<dynamic>?)
+            ?.map((e) => e.toString().trim())
+            .where((u) => u.isNotEmpty)
+            .toList() ??
+        const <String>[];
+    final existingUrls = parsed.map((s) => s.url).toSet();
+    for (final url in legacyUrls) {
+      if (existingUrls.add(url)) {
+        final host = Uri.tryParse(url)?.host.replaceFirst(RegExp(r'^www\.'), '');
+        parsed.add(
+          CatalogFeedSource(
+            id: 'url_${url.hashCode.toUnsigned(32)}',
+            name: host?.isNotEmpty == true ? host! : 'Custom Catalog',
+            url: url,
+            isLocal: false,
+            enabled: true,
+          ),
+        );
+      }
+    }
+    return parsed;
+  }
 }
 
 enum AppDefaultMode { mobile, desktop }

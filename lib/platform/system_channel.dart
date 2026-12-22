@@ -11,15 +11,61 @@ class SystemChannel {
   );
 
   static void Function(bool isInPiP)? _pipListener;
+  static void Function(String url)? _catalogDeepLinkListener;
+  static bool _handlerRegistered = false;
 
-  static void setPiPListener(void Function(bool isInPiP)? listener) {
-    _pipListener = listener;
+  static void _ensureHandler() {
+    if (_handlerRegistered) return;
+    _handlerRegistered = true;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'onPiPModeChanged') {
         final active = call.arguments as bool? ?? false;
         _pipListener?.call(active);
+      } else if (call.method == 'onCatalogFeedDeepLink') {
+        final url = call.arguments as String?;
+        if (url != null && url.isNotEmpty) {
+          _catalogDeepLinkListener?.call(url);
+        }
       }
     });
+  }
+
+  static void setPiPListener(void Function(bool isInPiP)? listener) {
+    _pipListener = listener;
+    _ensureHandler();
+  }
+
+  static void setCatalogDeepLinkListener(void Function(String url)? listener) {
+    _catalogDeepLinkListener = listener;
+    _ensureHandler();
+  }
+
+  static Future<String?> getInitialCatalogUrl() async {
+    try {
+      return await _channel.invokeMethod<String?>('getInitialCatalogUrl');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Opens Android's Scoped Storage document picker to read a `.json` file
+  /// cleanly without requesting any storage permissions.
+  static Future<PickedJsonFile?> pickJsonFile() async {
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>(
+        'pickJsonFile',
+      );
+      if (raw == null) return null;
+      final content = raw['content'] as String?;
+      if (content == null || content.isEmpty) return null;
+      return PickedJsonFile(
+        name: (raw['name'] as String?) ?? 'catalog.json',
+        content: content,
+      );
+    } catch (e) {
+      AppLogger.warn('SystemChannel', 'pickJsonFile failed', e);
+      return null;
+    }
   }
 
   static Future<bool> enterPiP({int width = 16, int height = 9}) async {
@@ -172,4 +218,11 @@ class PrivateDnsStatus {
     required this.active,
     required this.server,
   });
+}
+
+class PickedJsonFile {
+  final String name;
+  final String content;
+
+  const PickedJsonFile({required this.name, required this.content});
 }

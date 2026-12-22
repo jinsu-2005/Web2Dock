@@ -12,12 +12,15 @@ import 'features/shield/data/filter_list_manager.dart';
 import 'features/updates/data/update_service.dart';
 import 'features/web_engine/presentation/web_session_screen.dart';
 import 'features/website_app/presentation/web_app_provider.dart';
+import 'features/website_library/presentation/catalog_sources_screen.dart';
 import 'features/website_library/presentation/website_library_screen.dart';
 import 'features/website_onboarding/presentation/add_website_screen.dart';
 import 'platform/shortcut_channel.dart';
 import 'platform/system_channel.dart';
 
 final initialAppIdProvider = Provider<String?>((ref) => null);
+final initialCatalogUrlProvider = Provider<String?>((ref) => null);
+final rootNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -49,15 +52,18 @@ Future<void> main() async {
   final results = await Future.wait([
     SharedPreferences.getInstance(),
     ShortcutChannel.getInitialAppId(),
+    SystemChannel.getInitialCatalogUrl(),
   ]);
   final prefs = results[0] as SharedPreferences;
   final initialAppId = results[1] as String?;
+  final initialCatalogUrl = results[2] as String?;
 
   runApp(
     ProviderScope(
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
         initialAppIdProvider.overrideWithValue(initialAppId),
+        initialCatalogUrlProvider.overrideWithValue(initialCatalogUrl),
       ],
       child: const Web2DockApp(),
     ),
@@ -79,6 +85,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   }
 
   return GoRouter(
+    navigatorKey: rootNavigatorKey,
     initialLocation: startLocation,
     routes: [
       GoRoute(
@@ -129,9 +136,25 @@ class _Web2DockAppState extends ConsumerState<Web2DockApp> {
       }
     });
 
+    SystemChannel.setCatalogDeepLinkListener((url) {
+      if (mounted && url.isNotEmpty) {
+        _handleCatalogDeepLink(url);
+      }
+    });
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _runDeferredStartupTasks();
+      final initialCatalogUrl = ref.read(initialCatalogUrlProvider);
+      if (initialCatalogUrl != null && initialCatalogUrl.isNotEmpty) {
+        _handleCatalogDeepLink(initialCatalogUrl);
+      }
     });
+  }
+
+  Future<void> _handleCatalogDeepLink(String rawUrl) async {
+    final navContext = rootNavigatorKey.currentContext;
+    if (navContext == null || !mounted) return;
+    await showConfirmExternalCatalogDialog(navContext, ref, rawUrl);
   }
 
   Future<void> _runDeferredStartupTasks() async {

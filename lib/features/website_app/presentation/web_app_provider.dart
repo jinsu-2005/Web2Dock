@@ -79,7 +79,17 @@ class WebAppNotifier extends StateNotifier<WebAppLibraryState> {
         _prefs.getString(_keyCategories) ?? _prefs.getString(_legacyKeyCategories);
 
     final categories = _loadAndMergeCategories(categoriesJson);
-    final nameToId = {for (final c in categories) c.name.toLowerCase(): c.id};
+    final nameToId = <String, String>{
+      'featured anime': 'anime',
+      'indian anime & cartoons': 'anime',
+      'english movies & tv shows': 'streaming',
+      'tamil movies': 'streaming',
+      'k-dramas': 'streaming',
+      'manga': 'manga',
+      'cartoons': 'streaming',
+      'general & tools': 'general',
+      for (final c in categories) c.name.toLowerCase(): c.id,
+    };
 
     var apps = <WebApp>[];
     if (appsJson != null) {

@@ -67,13 +67,11 @@ class WebAppCategory {
   }
 
   static const List<WebAppCategory> defaults = [
-    WebAppCategory(id: 'anime', name: 'Featured Anime', emoji: '🎬', sortOrder: 0),
-    WebAppCategory(id: 'indian_anime', name: 'Indian Anime & Cartoons', emoji: '🌟', sortOrder: 1),
-    WebAppCategory(id: 'english_movies', name: 'English Movies & TV Shows', emoji: '🍿', sortOrder: 2),
-    WebAppCategory(id: 'tamil_movies', name: 'Tamil Movies', emoji: '🎞️', sortOrder: 3),
-    WebAppCategory(id: 'k_dramas', name: 'K-Dramas', emoji: '🎭', sortOrder: 4),
-    WebAppCategory(id: 'manga', name: 'Manga', emoji: '📚', sortOrder: 5),
-    WebAppCategory(id: 'cartoons', name: 'Cartoons', emoji: '📺', sortOrder: 6),
-    WebAppCategory(id: 'general', name: 'General & Tools', emoji: '🌐', sortOrder: 7),
+    WebAppCategory(id: 'streaming', name: 'Video & Streaming', emoji: '🍿', sortOrder: 0),
+    WebAppCategory(id: 'anime', name: 'Anime & Manga', emoji: '🎬', sortOrder: 1),
+    WebAppCategory(id: 'music', name: 'Music & Audio', emoji: '🎧', sortOrder: 2),
+    WebAppCategory(id: 'social', name: 'Social & News', emoji: '💬', sortOrder: 3),
+    WebAppCategory(id: 'tools', name: 'AI & Tools', emoji: '⚡', sortOrder: 4),
+    WebAppCategory(id: 'general', name: 'General', emoji: '🌐', sortOrder: 5),
   ];
 }

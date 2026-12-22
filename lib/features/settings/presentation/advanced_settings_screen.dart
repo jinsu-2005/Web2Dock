@@ -13,6 +13,7 @@ import '../../backup/data/backup_service.dart';
 import '../../shield/data/filter_list_manager.dart';
 import '../../updates/data/update_service.dart';
 import '../../website_app/presentation/web_app_provider.dart';
+import '../../website_library/presentation/catalog_sources_screen.dart';
 import '../../website_library/presentation/default_library_provider.dart';
 import '../domain/app_settings.dart';
 import 'about_screen.dart';
@@ -116,33 +117,53 @@ class _AdvancedSettingsScreenState
 
   Future<void> _showImportBackupDialog() async {
     final ctrl = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    final action = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Restore Backup'),
-        content: TextField(
-          controller: ctrl,
-          maxLines: 6,
-          decoration: const InputDecoration(
-            hintText: 'Paste backup JSON…',
-            border: OutlineInputBorder(),
-          ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.tonalIcon(
+                onPressed: () => Navigator.pop(ctx, 'file'),
+                icon: const Icon(Icons.file_open_outlined, size: 18),
+                label: const Text('Pick Backup .json File'),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              maxLines: 5,
+              decoration: const InputDecoration(
+                hintText: 'Or paste backup JSON…',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () => Navigator.pop(ctx),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () => Navigator.pop(ctx, 'paste'),
             child: const Text('Restore'),
           ),
         ],
       ),
     );
-    final raw = ctrl.text.trim();
+    var raw = ctrl.text.trim();
     ctrl.dispose();
-    if (confirmed != true || raw.isEmpty) return;
+    if (action == null) return;
+    if (action == 'file') {
+      final picked = await SystemChannel.pickJsonFile();
+      if (picked == null) return;
+      raw = picked.content.trim();
+    }
+    if (raw.isEmpty) return;
 
     try {
       final payload = BackupService.decodeBackup(raw);
@@ -172,43 +193,6 @@ class _AdvancedSettingsScreenState
       _snack('Restored ${payload.apps.length} apps.');
     } catch (e) {
       _snack('Invalid backup: $e');
-    }
-  }
-
-  Future<void> _showCustomCatalogFeedsDialog() async {
-    final ctrl = TextEditingController();
-    final added = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Catalog Feed'),
-        content: TextField(
-          controller: ctrl,
-          keyboardType: TextInputType.url,
-          decoration: const InputDecoration(
-            labelText: 'JSON Feed URL',
-            hintText: 'https://example.com/catalog.json',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Add'),
-          ),
-        ],
-      ),
-    );
-    final url = ctrl.text.trim();
-    ctrl.dispose();
-    if (added == true &&
-        (url.startsWith('https://') || url.startsWith('http://'))) {
-      await ref.read(appSettingsProvider.notifier).addCustomCatalogUrl(url);
-      await ref.read(catalogNotifierProvider.notifier).loadCatalog();
-      _snack('Catalog feed added.');
     }
   }
 
@@ -873,42 +857,18 @@ class _AdvancedSettingsScreenState
           _SettingsGroup(
             children: [
               _ActionRow(
-                icon: Icons.rss_feed_rounded,
+                icon: Icons.extension_outlined,
                 badgeColor: const Color(0xFFF59E0B),
-                title: 'Catalog Feeds',
-                caption: settings.customCatalogUrls.isEmpty
-                    ? 'Add custom catalog JSON URLs'
-                    : '${settings.customCatalogUrls.length} feed(s) subscribed',
-                trailing: const Icon(Icons.add_rounded, size: 20),
-                onTap: _showCustomCatalogFeedsDialog,
-              ),
-              for (final feedUrl in settings.customCatalogUrls) ...[
-                const _GroupDivider(),
-                ListTile(
-                  dense: true,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-                  leading: const Icon(Icons.link_rounded, size: 18),
-                  title: Text(
-                    feedUrl,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                  trailing: IconButton(
-                    icon: Icon(
-                      Icons.delete_outline_rounded,
-                      color: scheme.error,
-                      size: 18,
-                    ),
-                    onPressed: () async {
-                      await notifier.removeCustomCatalogUrl(feedUrl);
-                      await ref
-                          .read(catalogNotifierProvider.notifier)
-                          .loadCatalog();
-                    },
+                title: 'Catalog Sources',
+                caption: settings.catalogSources.isEmpty
+                    ? 'Add external JSON catalogs & feeds'
+                    : '${settings.catalogSources.where((s) => s.enabled).length} of ${settings.catalogSources.length} external active',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const CatalogSourcesScreen(),
                   ),
                 ),
-              ],
+              ),
               const _GroupDivider(),
               _ActionRow(
                 icon: Icons.upload_file_rounded,

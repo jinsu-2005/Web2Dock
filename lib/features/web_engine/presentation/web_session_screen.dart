@@ -69,6 +69,20 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
   bool get _isPreviewSession => widget.appId.startsWith('preview_');
 
   WebApp? _resolveApp() {
+    if (widget.appId.startsWith('preview_schedule_')) {
+      final catalogId = widget.appId.replaceFirst('preview_schedule_', '');
+      final item = ref.read(catalogNotifierProvider.notifier).findById(catalogId);
+      if (item == null || item.config.scheduleUrl == null) return null;
+      return WebApp(
+        id: widget.appId,
+        url: item.config.scheduleUrl!,
+        name: '${item.config.nameOverride ?? item.metadata.title} Schedule',
+        faviconUrl: item.config.faviconOverride ?? item.metadata.faviconUrl,
+        themeColorHex: item.metadata.themeColorHex,
+        isIncognito: true,
+        category: item.config.categoryId,
+      );
+    }
     if (_isPreviewSession) {
       final catalogId = widget.appId.replaceFirst('preview_', '');
       final item = ref.read(catalogNotifierProvider.notifier).findById(catalogId);

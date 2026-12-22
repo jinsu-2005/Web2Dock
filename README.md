@@ -31,8 +31,8 @@ Web2Dock *(formerly WebFuseX)* is a lightweight, privacy-focused, open-source An
 - **Hardened Intent Routing**: Strips component/selector/URI-grant extras from `intent://` links, blocks self-package spoofing, and honors `browser_fallback_url`.
 - **Session Controls**: Collapsible floating notch toolbar, Find in Page, per-app & global Text Zoom (`70%–160%`), Picture-in-Picture (`PiP`), optional background audio playback, two-finger swipe reload, and auto-refresh.
 
-### Verified Catalog, Organization & Backup
-- **Verified JSON Catalog**: Maintainable data-driven catalog with on-demand health checking, mirror failover, and custom JSON catalog feed subscriptions.
+### Modular Catalog, Organization & Backup
+- **Clean Starter Catalog & External JSON Feeds**: Ships with a clean starter catalog of official web apps plus first-class external catalog integration — subscribe to remote JSON URLs (auto-converting GitHub & Gist links), import local `.json` files, open one-tap `web2dock://catalog?url=...` links, and run on-demand health checks with automatic mirror failover. See [docs/CATALOG_SPEC.md](docs/CATALOG_SPEC.md) to build and host your own separate catalog.
 - **Folders & Custom Categories**: Organize installed apps with folders, favorites, recently used strips, unified search across installed apps and catalog, and ID-safe custom categories.
 - **JSON Backup & Restore**: Export and restore all installed WebApps, folders, categories, global settings, and per-site permissions with zero cloud dependency.
 - **Material 3 Light & Dark Themes**: Follows system theme or lets you pick Light or Dark mode, plus optional algorithmic webpage darkening.

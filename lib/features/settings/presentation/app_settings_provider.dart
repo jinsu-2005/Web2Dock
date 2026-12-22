@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/app_logger.dart';
 import '../../shield/data/filter_list_manager.dart';
 import '../../website_app/presentation/web_app_provider.dart';
+import '../../website_library/domain/library_models.dart';
 import '../domain/app_settings.dart';
 
 class AppSettingsNotifier extends StateNotifier<AppSettings> {
@@ -177,14 +178,70 @@ class AppSettingsNotifier extends StateNotifier<AppSettings> {
   Future<void> addCustomCatalogUrl(String url) async {
     final trimmed = url.trim();
     if (trimmed.isEmpty || state.customCatalogUrls.contains(trimmed)) return;
-    state = state.copyWith(customCatalogUrls: [...state.customCatalogUrls, trimmed]);
+    final host = Uri.tryParse(trimmed)?.host.replaceFirst(RegExp(r'^www\.'), '');
+    final source = CatalogFeedSource(
+      id: 'url_${trimmed.hashCode.toUnsigned(32)}',
+      name: host?.isNotEmpty == true ? host! : 'Custom Catalog',
+      url: trimmed,
+      isLocal: false,
+      enabled: true,
+    );
+    final updatedSources = [
+      ...state.catalogSources.where((s) => s.url != trimmed),
+      source,
+    ];
+    state = state.copyWith(
+      customCatalogUrls: [...state.customCatalogUrls, trimmed],
+      catalogSources: updatedSources,
+    );
     await _save();
   }
 
   Future<void> removeCustomCatalogUrl(String url) async {
     state = state.copyWith(
       customCatalogUrls: state.customCatalogUrls.where((u) => u != url).toList(),
+      catalogSources: state.catalogSources.where((s) => s.url != url).toList(),
     );
+    await _save();
+  }
+
+  Future<void> upsertCatalogSource(CatalogFeedSource source) async {
+    final existingIdx = state.catalogSources.indexWhere(
+      (s) => s.id == source.id || (!source.isLocal && s.url == source.url),
+    );
+    final updated = List<CatalogFeedSource>.from(state.catalogSources);
+    if (existingIdx >= 0) {
+      updated[existingIdx] = source;
+    } else {
+      updated.add(source);
+    }
+    final urls = updated
+        .where((s) => !s.isLocal && s.url.isNotEmpty)
+        .map((s) => s.url)
+        .toList();
+    state = state.copyWith(
+      catalogSources: updated,
+      customCatalogUrls: urls,
+    );
+    await _save();
+  }
+
+  Future<void> removeCatalogSource(String sourceId) async {
+    final updated =
+        state.catalogSources.where((s) => s.id != sourceId).toList();
+    final urls = updated
+        .where((s) => !s.isLocal && s.url.isNotEmpty)
+        .map((s) => s.url)
+        .toList();
+    state = state.copyWith(
+      catalogSources: updated,
+      customCatalogUrls: urls,
+    );
+    await _save();
+  }
+
+  Future<void> setShowBuiltInCatalog(bool value) async {
+    state = state.copyWith(showBuiltInCatalog: value);
     await _save();
   }
 

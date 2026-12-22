@@ -1,14 +1,44 @@
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/app_logger.dart';
 import '../../../platform/metadata_fetcher.dart';
 import '../domain/library_models.dart';
 
-/// Loads Web2Dock's built-in curated JSON catalog plus any user-added custom JSON
-/// catalog feeds, and runs throttled health validation with automatic mirror failover.
+class CatalogParseResult {
+  final CatalogDocument document;
+  final List<String> warnings;
+
+  const CatalogParseResult({
+    required this.document,
+    this.warnings = const [],
+  });
+}
+
+class CatalogFetchResult {
+  final CatalogDocument? document;
+  final String normalizedUrl;
+  final String? error;
+  final List<String> warnings;
+
+  const CatalogFetchResult({
+    this.document,
+    required this.normalizedUrl,
+    this.error,
+    this.warnings = const [],
+  });
+
+  bool get isSuccess => document != null && error == null;
+}
+
+/// Loads Web2Dock's built-in starter catalog plus any user-subscribed external
+/// JSON catalog feeds or locally imported JSON catalogs, with validation,
+/// offline caching, and throttled health probing with automatic mirror failover.
 class CatalogRepository {
   static const String _builtInAssetPath = 'assets/catalog/default_catalog.json';
+  static const String _payloadPrefix = 'web2dock_catalog_payload_';
+  static const int maxFeedBytes = 2 * 1024 * 1024; // 2 MB safeguard
 
   static Future<CatalogDocument> loadBuiltInCatalog() async {
     try {
@@ -16,28 +46,325 @@ class CatalogRepository {
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
       return CatalogDocument.fromJson(decoded, sourceFeed: 'built-in');
     } catch (e, st) {
-      AppLogger.error('CatalogRepository', 'Failed to load built-in catalog', e, st);
+      AppLogger.error(
+        'CatalogRepository',
+        'Failed to load built-in catalog',
+        e,
+        st,
+      );
       return const CatalogDocument(categories: [], apps: []);
     }
   }
 
-  static Future<CatalogDocument?> fetchCustomFeed(String url) async {
-    try {
-      final uri = Uri.tryParse(url.trim());
-      if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
-        return null;
-      }
-      final response = await http
-          .get(uri, headers: const {'User-Agent': 'Web2Dock/2.0 CatalogFetcher'})
-          .timeout(const Duration(seconds: 12));
-      if (response.statusCode != 200) return null;
-      final decoded = jsonDecode(response.body);
-      if (decoded is! Map<String, dynamic>) return null;
-      return CatalogDocument.fromJson(decoded, sourceFeed: url.trim());
-    } catch (e) {
-      AppLogger.warn('CatalogRepository', 'Failed custom catalog feed: $url', e);
+  /// Normalizes user-pasted catalog feed URLs so common GitHub/Gist web links
+  /// automatically resolve to raw JSON endpoints.
+  static String? normalizeFeedUrl(String rawInput) {
+    final trimmed = rawInput.trim();
+    if (trimmed.isEmpty) return null;
+
+    var candidate = trimmed;
+    if (!candidate.contains('://')) {
+      candidate = 'https://$candidate';
+    }
+
+    final uri = Uri.tryParse(candidate);
+    if (uri == null ||
+        (uri.scheme != 'https' && uri.scheme != 'http') ||
+        uri.host.isEmpty) {
       return null;
     }
+
+    // Convert https://github.com/{owner}/{repo}/blob/{ref}/{path}
+    // -> https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{path}
+    if (uri.host.toLowerCase() == 'github.com' &&
+        uri.pathSegments.length >= 5 &&
+        uri.pathSegments[2] == 'blob') {
+      final owner = uri.pathSegments[0];
+      final repo = uri.pathSegments[1];
+      final rest = uri.pathSegments.sublist(3).join('/');
+      return 'https://raw.githubusercontent.com/$owner/$repo/$rest';
+    }
+
+    // Convert https://gist.github.com/{user}/{gistId} -> raw URL
+    if (uri.host.toLowerCase() == 'gist.github.com' &&
+        uri.pathSegments.length == 2) {
+      return 'https://gist.githubusercontent.com/${uri.pathSegments[0]}/${uri.pathSegments[1]}/raw';
+    }
+
+    return uri.toString();
+  }
+
+  /// Parses and validates a Web2Dock Catalog JSON payload (schema v1 or v2).
+  /// Filters out non-HTTP(S) entries and deduplicates IDs safely.
+  static CatalogParseResult parseAndValidateCatalogJson(
+    String rawJson, {
+    required String sourceFeed,
+    String? fallbackName,
+  }) {
+    if (rawJson.trim().isEmpty) {
+      throw const FormatException('Catalog JSON is empty.');
+    }
+    if (rawJson.length > maxFeedBytes) {
+      throw const FormatException('Catalog JSON exceeds the 2 MB size limit.');
+    }
+
+    final decoded = jsonDecode(rawJson);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Catalog root must be a JSON object.');
+    }
+    if (decoded['apps'] is! List) {
+      throw const FormatException('Catalog JSON must contain an "apps" array.');
+    }
+
+    final rawDoc = CatalogDocument.fromJson(decoded, sourceFeed: sourceFeed);
+    final warnings = <String>[];
+
+    // Deduplicate categories
+    final seenCats = <String>{};
+    final validCategories = <LibraryCategoryConfig>[];
+    for (final cat in rawDoc.categories) {
+      if (cat.id.isEmpty || !seenCats.add(cat.id)) continue;
+      validCategories.add(cat);
+    }
+
+    // Validate & deduplicate apps
+    final seenApps = <String>{};
+    final validApps = <LibraryAppConfig>[];
+    for (final app in rawDoc.apps) {
+      if (app.id.isEmpty || !seenApps.add(app.id)) {
+        warnings.add('Skipped duplicate or empty app id "${app.id}".');
+        continue;
+      }
+      if (!_isValidHttpUrl(app.primaryUrl)) {
+        warnings.add('Skipped "${app.id}" due to invalid URL.');
+        continue;
+      }
+      final validMirrors = app.mirrors.where(_isValidHttpUrl).toList();
+      final validSchedule =
+          app.scheduleUrl != null && _isValidHttpUrl(app.scheduleUrl!)
+              ? app.scheduleUrl
+              : null;
+
+      validApps.add(
+        LibraryAppConfig(
+          id: app.id,
+          primaryUrl: app.primaryUrl,
+          mirrors: validMirrors,
+          nameOverride: app.nameOverride,
+          faviconOverride:
+              app.faviconOverride != null && _isValidHttpUrl(app.faviconOverride!)
+                  ? app.faviconOverride
+                  : null,
+          description: app.description,
+          scheduleUrl: validSchedule,
+          categoryId: app.categoryId.isEmpty ? 'general' : app.categoryId,
+          badges: app.badges,
+          priority: app.priority,
+          isFeatured: app.isFeatured,
+          sourceFeed: sourceFeed,
+        ),
+      );
+    }
+
+    if (validApps.isEmpty) {
+      throw const FormatException(
+        'Catalog contains no valid apps with http(s) URLs.',
+      );
+    }
+
+    // Auto-create fallback category configs for any referenced categoryId
+    for (final app in validApps) {
+      if (seenCats.add(app.categoryId)) {
+        final prettyTitle = app.categoryId
+            .split(RegExp(r'[_-]+'))
+            .where((w) => w.isNotEmpty)
+            .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+            .join(' ');
+        validCategories.add(
+          LibraryCategoryConfig(
+            id: app.categoryId,
+            title: prettyTitle.isEmpty ? 'General' : prettyTitle,
+            emoji: '🌐',
+            sortOrder: validCategories.length,
+          ),
+        );
+      }
+    }
+
+    final resolvedName = rawDoc.name.isNotEmpty && rawDoc.name != 'Custom Catalog'
+        ? rawDoc.name
+        : (fallbackName?.trim().isNotEmpty == true
+            ? fallbackName!.trim()
+            : 'Custom Catalog');
+
+    return CatalogParseResult(
+      document: CatalogDocument(
+        schemaVersion: rawDoc.schemaVersion,
+        name: resolvedName,
+        description: rawDoc.description,
+        author: rawDoc.author,
+        homepage: rawDoc.homepage,
+        updatedAt: rawDoc.updatedAt,
+        sourceFeed: sourceFeed,
+        categories: validCategories,
+        apps: validApps,
+      ),
+      warnings: warnings,
+    );
+  }
+
+  static Future<CatalogFetchResult> fetchCustomFeedDetailed(
+    String rawUrl, {
+    required String sourceId,
+  }) async {
+    final normalized = normalizeFeedUrl(rawUrl);
+    if (normalized == null) {
+      return CatalogFetchResult(
+        normalizedUrl: rawUrl.trim(),
+        error: 'Enter a valid http:// or https:// JSON URL.',
+      );
+    }
+
+    try {
+      final uri = Uri.parse(normalized);
+      final response = await http
+          .get(
+            uri,
+            headers: const {
+              'User-Agent': 'Web2Dock/2.0 CatalogFetcher',
+              'Accept': 'application/json, text/plain, */*',
+            },
+          )
+          .timeout(const Duration(seconds: 12));
+
+      if (response.statusCode != 200) {
+        return CatalogFetchResult(
+          normalizedUrl: normalized,
+          error: 'Server returned HTTP ${response.statusCode}.',
+        );
+      }
+
+      if (response.bodyBytes.length > maxFeedBytes) {
+        return CatalogFetchResult(
+          normalizedUrl: normalized,
+          error: 'Catalog feed is larger than 2 MB.',
+        );
+      }
+
+      final fallbackName = uri.host.replaceFirst(RegExp(r'^www\.'), '');
+      final parsed = parseAndValidateCatalogJson(
+        utf8.decode(response.bodyBytes, allowMalformed: true),
+        sourceFeed: sourceId,
+        fallbackName: fallbackName,
+      );
+
+      return CatalogFetchResult(
+        document: parsed.document,
+        normalizedUrl: normalized,
+        warnings: parsed.warnings,
+      );
+    } on FormatException catch (e) {
+      return CatalogFetchResult(
+        normalizedUrl: normalized,
+        error: e.message,
+      );
+    } catch (e) {
+      AppLogger.warn(
+        'CatalogRepository',
+        'Failed custom catalog feed: $normalized',
+        e,
+      );
+      return CatalogFetchResult(
+        normalizedUrl: normalized,
+        error: 'Could not download feed. Check the URL and connection.',
+      );
+    }
+  }
+
+  static Future<CatalogDocument?> fetchCustomFeed(String url) async {
+    final res = await fetchCustomFeedDetailed(url, sourceId: url.trim());
+    return res.document;
+  }
+
+  static Future<void> saveCachedPayload(
+    SharedPreferences prefs,
+    String sourceId,
+    CatalogDocument doc,
+  ) async {
+    await prefs.setString('$_payloadPrefix$sourceId', jsonEncode(doc.toJson()));
+  }
+
+  static CatalogDocument? loadCachedPayload(
+    SharedPreferences prefs,
+    String sourceId,
+  ) {
+    final raw = prefs.getString('$_payloadPrefix$sourceId');
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      return CatalogDocument.fromJson(decoded, sourceFeed: sourceId);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> deleteCachedPayload(
+    SharedPreferences prefs,
+    String sourceId,
+  ) async {
+    await prefs.remove('$_payloadPrefix$sourceId');
+  }
+
+  /// Generates a clean, ready-to-host Catalog JSON v2 template for users or
+  /// community maintainers who want to create a separate catalog feed.
+  static String buildTemplateJson() {
+    final today = DateTime.now().toIso8601String().split('T').first;
+    final sample = CatalogDocument(
+      schemaVersion: 2,
+      name: 'My Custom Web2Dock Catalog',
+      description: 'Host this JSON on GitHub, Gist, or any static host and subscribe in Web2Dock.',
+      author: 'YourName',
+      updatedAt: today,
+      categories: const [
+        LibraryCategoryConfig(
+          id: 'favorites',
+          title: 'Favorites',
+          emoji: '⭐',
+          sortOrder: 0,
+        ),
+        LibraryCategoryConfig(
+          id: 'media',
+          title: 'Media & Schedules',
+          emoji: '🎬',
+          sortOrder: 1,
+        ),
+      ],
+      apps: const [
+        LibraryAppConfig(
+          id: 'my_example_site',
+          primaryUrl: 'https://example.com/',
+          mirrors: ['https://www.example.org/'],
+          nameOverride: 'Example Site',
+          description: 'Optional one-line summary shown in the catalog card',
+          scheduleUrl: 'https://example.com/schedule',
+          categoryId: 'media',
+          badges: ['Fast', 'Schedule'],
+          priority: 10,
+          isFeatured: true,
+        ),
+      ],
+    );
+    return const JsonEncoder.withIndent('  ').convert(sample.toJson());
+  }
+
+  /// Builds a one-tap deep link (`web2dock://catalog?url=...`) that opens
+  /// Web2Dock directly on the Add Catalog Feed confirmation dialog.
+  static String buildInstallDeepLink(String feedUrl) {
+    return Uri(
+      scheme: 'web2dock',
+      host: 'catalog',
+      queryParameters: {'url': feedUrl.trim()},
+    ).toString();
   }
 
   /// Checks reachability of a catalog entry (primary URL + mirrors) and returns
@@ -66,7 +393,7 @@ class CatalogRepository {
         var statusCode = response.statusCode;
         var resolvedUrl = response.request?.url.toString() ?? candidate;
 
-        // Some hosts reject HEAD (405) — fall back to lightweight GET
+        // Some hosts reject HEAD (405/403) — fall back to lightweight GET
         if (statusCode == 405 || statusCode == 403) {
           final getResp = await http
               .get(
@@ -118,5 +445,12 @@ class CatalogRepository {
       themeColorHex: '#6366F1',
       health: CatalogHealthStatus.unknown,
     );
+  }
+
+  static bool _isValidHttpUrl(String raw) {
+    final uri = Uri.tryParse(raw.trim());
+    return uri != null &&
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        uri.host.isNotEmpty;
   }
 }

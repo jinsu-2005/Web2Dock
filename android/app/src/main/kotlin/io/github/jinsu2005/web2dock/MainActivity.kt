@@ -14,6 +14,7 @@ import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Rational
 import android.webkit.ValueCallback
@@ -63,12 +64,16 @@ class MainActivity : FlutterFragmentActivity() {
     private var systemChannel: MethodChannel? = null
     private var shortcutChannel: MethodChannel? = null
     private var pendingShortcutAppId: String? = null
+    private var pendingCatalogFeedUrl: String? = null
     @Volatile private var videoFullscreenActive: Boolean = false
     private var activeEngineRef: WeakReference<Web2DockEngineView>? = null
 
-    // Activity Result Launchers for WebView file uploads & runtime permissions
+    // Activity Result Launchers for WebView file uploads, JSON import & runtime permissions
     private var pendingFilePathCallback: ValueCallback<Array<Uri>>? = null
     private lateinit var fileChooserLauncher: ActivityResultLauncher<Intent>
+
+    private var pendingJsonPickerResult: MethodChannel.Result? = null
+    private lateinit var jsonPickerLauncher: ActivityResultLauncher<Array<String>>
 
     private var pendingPermissionCallback: ((PermissionOutcome) -> Unit)? = null
     private var pendingRequestedPermissions: List<String> = emptyList()
@@ -94,6 +99,54 @@ class MainActivity : FlutterFragmentActivity() {
                     callback.onReceiveValue(list)
                 } else {
                     callback.onReceiveValue(null)
+                }
+            }
+        }
+
+        jsonPickerLauncher = registerForActivityResult(
+            ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            val pending = pendingJsonPickerResult
+            pendingJsonPickerResult = null
+            if (pending == null) return@registerForActivityResult
+            if (uri == null) {
+                pending.success(null)
+                return@registerForActivityResult
+            }
+            runOnBackground {
+                try {
+                    val maxBytes = 2 * 1024 * 1024
+                    var displayName = "catalog.json"
+                    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) {
+                            val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (idx >= 0) {
+                                displayName = c.getString(idx) ?: displayName
+                            }
+                        }
+                    }
+                    val bytes = contentResolver.openInputStream(uri)?.use { stream ->
+                        val buf = ByteArray(maxBytes + 1)
+                        var offset = 0
+                        while (offset < buf.size) {
+                            val read = stream.read(buf, offset, buf.size - offset)
+                            if (read <= 0) break
+                            offset += read
+                        }
+                        if (offset > maxBytes) {
+                            throw IllegalArgumentException("File exceeds 2 MB limit")
+                        }
+                        buf.copyOf(offset)
+                    } ?: throw IllegalStateException("Could not open selected file")
+
+                    val content = String(bytes, Charsets.UTF_8)
+                    runOnUiThread {
+                        pending.success(mapOf("name" to displayName, "content" to content))
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        pending.error("READ_FAILED", e.localizedMessage ?: "Could not read file", null)
+                    }
                 }
             }
         }
@@ -146,6 +199,8 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onDestroy() {
         pendingFilePathCallback?.onReceiveValue(null)
         pendingFilePathCallback = null
+        pendingJsonPickerResult?.success(null)
+        pendingJsonPickerResult = null
         pendingPermissionCallback = null
         backgroundExecutor.shutdown()
         shieldExecutor.shutdown()
@@ -301,11 +356,24 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        val data = intent.data
+        if (data?.scheme == "web2dock" && data.host == "catalog") {
+            val rawUrl = data.getQueryParameter("url")?.trim()
+            if (!rawUrl.isNullOrEmpty()) {
+                val kind = UrlPolicy.classifyUrl(rawUrl)
+                if (kind == UrlPolicy.UrlSchemeKind.HTTP || kind == UrlPolicy.UrlSchemeKind.HTTPS) {
+                    pendingCatalogFeedUrl = rawUrl
+                    systemChannel?.invokeMethod("onCatalogFeedDeepLink", rawUrl)
+                }
+            }
+            intent.data = null
+            return
+        }
         if (intent.action == ShortcutHandler.SHORTCUT_ACTION ||
-            (intent.data?.scheme == "web2dock" && intent.data?.host == "app")
+            (data?.scheme == "web2dock" && data.host == "app")
         ) {
             val rawAppId = intent.getStringExtra(ShortcutHandler.EXTRA_APP_ID)
-                ?: intent.data?.lastPathSegment
+                ?: data?.lastPathSegment
             if (UrlPolicy.isValidAppId(rawAppId)) {
                 pendingShortcutAppId = rawAppId
                 shortcutChannel?.invokeMethod("onLaunchApp", rawAppId)
@@ -380,6 +448,20 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "openAppSettings" -> {
                         result.success(openAppSettingsIntent())
+                    }
+                    "pickJsonFile" -> {
+                        pendingJsonPickerResult?.success(null)
+                        pendingJsonPickerResult = result
+                        try {
+                            jsonPickerLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        } catch (e: Exception) {
+                            pendingJsonPickerResult = null
+                            result.error("PICKER_ERROR", e.localizedMessage, null)
+                        }
+                    }
+                    "getInitialCatalogUrl" -> {
+                        result.success(pendingCatalogFeedUrl)
+                        pendingCatalogFeedUrl = null
                     }
                     "updateTaskDescription" -> {
                         val label = call.argument<String>("label") ?: "Web2Dock"

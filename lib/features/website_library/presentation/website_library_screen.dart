@@ -8,10 +8,12 @@ import '../../../core/widgets/app_toast.dart';
 import '../../../platform/shortcut_channel.dart';
 import '../../../platform/system_channel.dart';
 import '../../settings/presentation/advanced_settings_screen.dart';
+import '../../settings/presentation/app_settings_provider.dart';
 import '../../website_app/domain/web_app.dart';
 import '../../website_app/presentation/web_app_provider.dart';
 import '../domain/library_models.dart';
 import '../domain/web_app_folder.dart';
+import 'catalog_sources_screen.dart';
 import 'default_library_provider.dart';
 import 'widgets/app_context_menu.dart';
 import 'widgets/category_manager_sheet.dart';
@@ -53,6 +55,12 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (_) => AppContextMenuSheet(app: app),
+    );
+  }
+
+  void _openCatalogSources() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const CatalogSourcesScreen()),
     );
   }
 
@@ -186,6 +194,25 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
     final libState = ref.watch(webAppNotifierProvider);
     final catalogState = ref.watch(catalogNotifierProvider);
     final availableCatalog = ref.watch(defaultLibraryProvider);
+    final activeExternalSources = ref.watch(
+      appSettingsProvider.select(
+        (s) => s.catalogSources.where((src) => src.enabled).length,
+      ),
+    );
+
+    // Combine user categories + any extra categories provided by external catalog feeds
+    final filterChips = <({String id, String label})>[];
+    final seenChipIds = <String>{};
+    for (final cat in libState.sortedCategories) {
+      if (seenChipIds.add(cat.id)) {
+        filterChips.add((id: cat.id, label: cat.name));
+      }
+    }
+    for (final cat in catalogState.categories) {
+      if (seenChipIds.add(cat.id)) {
+        filterChips.add((id: cat.id, label: cat.title));
+      }
+    }
 
     final query = _searchQuery.trim().toLowerCase();
     final isFiltering = query.isNotEmpty || _selectedCategoryId.isNotEmpty;
@@ -209,7 +236,9 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
       if (query.isEmpty) return true;
       final title = (item.config.nameOverride ?? item.metadata.title)
           .toLowerCase();
+      final desc = (item.config.description ?? '').toLowerCase();
       return title.contains(query) ||
+          desc.contains(query) ||
           item.metadata.resolvedUrl.toLowerCase().contains(query) ||
           item.config.badges.any((b) => b.toLowerCase().contains(query));
     }
@@ -344,23 +373,23 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
                                   setState(() => _selectedCategoryId = ''),
                             ),
                           ),
-                          for (final cat in libState.sortedCategories)
+                          for (final chip in filterChips)
                             Padding(
                               padding: const EdgeInsets.only(right: 8),
                               child: FilterChip(
                                 showCheckmark: false,
                                 label: Text(
-                                  cat.name,
+                                  chip.label,
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                                selected: _selectedCategoryId == cat.id,
+                                selected: _selectedCategoryId == chip.id,
                                 onSelected: (_) => setState(() {
                                   _selectedCategoryId =
-                                      _selectedCategoryId == cat.id
+                                      _selectedCategoryId == chip.id
                                           ? ''
-                                          : cat.id;
+                                          : chip.id;
                                 }),
                               ),
                             ),
@@ -578,11 +607,27 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
                       ),
                     ),
                     TextButton.icon(
+                      onPressed: _openCatalogSources,
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      icon: const Icon(Icons.extension_outlined, size: 17),
+                      label: Text(
+                        activeExternalSources > 0
+                            ? 'Sources ($activeExternalSources)'
+                            : 'Sources',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    TextButton.icon(
                       onPressed: catalogState.isCheckingHealth
                           ? null
                           : () => ref
                                 .read(catalogNotifierProvider.notifier)
                                 .runHealthCheck(),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
                       icon: catalogState.isCheckingHealth
                           ? const SizedBox(
                               width: 14,
@@ -614,12 +659,33 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
                     horizontal: 16,
                     vertical: 8,
                   ),
-                  child: Text(
-                    isFiltering
-                        ? 'No matching catalog sites.'
-                        : 'All catalog sites are installed.',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
+                  child: Card(
+                    margin: EdgeInsets.zero,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              isFiltering
+                                  ? 'No matching catalog sites.'
+                                  : catalogState.allApps.isEmpty
+                                      ? 'No catalog sources enabled. Add a JSON feed or enable the starter catalog.'
+                                      : 'All catalog sites are installed.',
+                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                          if (!isFiltering && catalogState.allApps.isEmpty) ...[
+                            const SizedBox(width: 12),
+                            FilledButton.tonal(
+                              onPressed: _openCatalogSources,
+                              child: const Text('Sources'),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -694,6 +760,12 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
                   'preview_${item.config.id}',
                   item.metadata.resolvedUrl,
                 ),
+                onOpenSchedule: item.config.scheduleUrl != null
+                    ? () => _launchApp(
+                          'preview_schedule_${item.config.id}',
+                          item.config.scheduleUrl!,
+                        )
+                    : null,
                 onPinShortcut: () => _installAndPinCatalogApp(item),
               );
             },

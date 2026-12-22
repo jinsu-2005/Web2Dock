@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "name": "My External Web2Dock Catalog",
+  "description": "Standalone JSON catalog template. Host this file in a separate repository or Gist and add its URL in Web2Dock -> Catalog -> Sources.",
+  "author": "YourName",
+  "homepage": "https://github.com/your-username/my-web2dock-catalog",
+  "updatedAt": "2026-12-22",
+  "categories": [
+    {
+      "id": "featured",
+      "title": "Featured",
+      "emoji": "⭐",
+      "sortOrder": 0
+    },
+    {
+      "id": "schedules",
+      "title": "Schedules & Trackers",
+      "emoji": "📅",
+      "sortOrder": 1
+    }
+  ],
+  "apps": [
+    {
+      "id": "example_site",
+      "primaryUrl": "https://example.com/",
+      "mirrors": [
+        "https://www.example.org/"
+      ],
+      "name": "Example Site",
+      "description": "Short 1-line summary shown under the title",
+      "scheduleUrl": "https://example.com/schedule",
+      "categoryId": "schedules",
+      "badges": ["HD", "Schedule"],
+      "priority": 10,
+      "isFeatured": true
+    }
+  ]
+}

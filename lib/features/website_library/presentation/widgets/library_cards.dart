@@ -165,6 +165,7 @@ class CatalogAppCard extends StatelessWidget {
   final VoidCallback onInstall;
   final VoidCallback onPreview;
   final VoidCallback onPinShortcut;
+  final VoidCallback? onOpenSchedule;
 
   const CatalogAppCard({
     super.key,
@@ -172,6 +173,7 @@ class CatalogAppCard extends StatelessWidget {
     required this.onInstall,
     required this.onPreview,
     required this.onPinShortcut,
+    this.onOpenSchedule,
   });
 
   @override
@@ -220,7 +222,7 @@ class CatalogAppCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      host,
+                      item.config.description ?? host,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -268,13 +270,28 @@ class CatalogAppCard extends StatelessWidget {
                 tooltip: 'More catalog actions',
                 onSelected: (action) {
                   if (action == 'preview') onPreview();
+                  if (action == 'schedule') onOpenSchedule?.call();
                   if (action == 'pin') onPinShortcut();
                   if (action == 'install') onInstall();
                 },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'preview', child: Text('Open Preview (Incognito)')),
-                  PopupMenuItem(value: 'install', child: Text('Add to My Apps')),
-                  PopupMenuItem(value: 'pin', child: Text('Add & Pin Shortcut')),
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'preview',
+                    child: Text('Open Preview (Incognito)'),
+                  ),
+                  if (item.config.scheduleUrl != null && onOpenSchedule != null)
+                    const PopupMenuItem(
+                      value: 'schedule',
+                      child: Text('Open Schedule'),
+                    ),
+                  const PopupMenuItem(
+                    value: 'install',
+                    child: Text('Add to My Apps'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'pin',
+                    child: Text('Add & Pin Shortcut'),
+                  ),
                 ],
               ),
             ],

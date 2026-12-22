@@ -10,7 +10,9 @@ import '../domain/library_models.dart';
 class CatalogState {
   final List<LibraryCategoryConfig> categories;
   final List<LibraryAppRuntime> allApps;
+  final int builtInAppCount;
   final bool isLoading;
+  final bool isSyncingFeeds;
   final bool isCheckingHealth;
   final int healthCheckedCount;
   final int healthTotalCount;
@@ -18,7 +20,9 @@ class CatalogState {
   const CatalogState({
     this.categories = const [],
     this.allApps = const [],
+    this.builtInAppCount = 0,
     this.isLoading = false,
+    this.isSyncingFeeds = false,
     this.isCheckingHealth = false,
     this.healthCheckedCount = 0,
     this.healthTotalCount = 0,
@@ -27,7 +31,9 @@ class CatalogState {
   CatalogState copyWith({
     List<LibraryCategoryConfig>? categories,
     List<LibraryAppRuntime>? allApps,
+    int? builtInAppCount,
     bool? isLoading,
+    bool? isSyncingFeeds,
     bool? isCheckingHealth,
     int? healthCheckedCount,
     int? healthTotalCount,
@@ -35,12 +41,26 @@ class CatalogState {
     return CatalogState(
       categories: categories ?? this.categories,
       allApps: allApps ?? this.allApps,
+      builtInAppCount: builtInAppCount ?? this.builtInAppCount,
       isLoading: isLoading ?? this.isLoading,
+      isSyncingFeeds: isSyncingFeeds ?? this.isSyncingFeeds,
       isCheckingHealth: isCheckingHealth ?? this.isCheckingHealth,
       healthCheckedCount: healthCheckedCount ?? this.healthCheckedCount,
       healthTotalCount: healthTotalCount ?? this.healthTotalCount,
     );
   }
+}
+
+class CatalogActionOutcome {
+  final bool success;
+  final String message;
+  final CatalogFeedSource? source;
+
+  const CatalogActionOutcome({
+    required this.success,
+    required this.message,
+    this.source,
+  });
 }
 
 class CatalogNotifier extends StateNotifier<CatalogState> {
@@ -49,7 +69,8 @@ class CatalogNotifier extends StateNotifier<CatalogState> {
 
   static const _cacheKey = 'web2dock_catalog_health_cache';
 
-  CatalogNotifier(this._prefs, this._ref) : super(const CatalogState(isLoading: true)) {
+  CatalogNotifier(this._prefs, this._ref)
+      : super(const CatalogState(isLoading: true)) {
     loadCatalog();
   }
 
@@ -59,7 +80,10 @@ class CatalogNotifier extends StateNotifier<CatalogState> {
     try {
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
       return decoded.map(
-        (k, v) => MapEntry(k, LibraryAppMetadata.fromJson(Map<String, dynamic>.from(v as Map))),
+        (k, v) => MapEntry(
+          k,
+          LibraryAppMetadata.fromJson(Map<String, dynamic>.from(v as Map)),
+        ),
       );
     } catch (_) {
       return {};
@@ -71,33 +95,97 @@ class CatalogNotifier extends StateNotifier<CatalogState> {
     await _prefs.setString(_cacheKey, jsonEncode(encoded));
   }
 
-  Future<void> loadCatalog() async {
+  /// Loads built-in starter catalog (when enabled) + all enabled external
+  /// catalog sources from instant local cache first, then fetches any remote
+  /// sources that have not been cached yet.
+  Future<void> loadCatalog({bool forceRefreshRemote = false}) async {
     state = state.copyWith(isLoading: true);
+    final settings = _ref.read(appSettingsProvider);
     final builtIn = await CatalogRepository.loadBuiltInCatalog();
 
-    final mergedCategories = <String, LibraryCategoryConfig>{
-      for (final c in builtIn.categories) c.id: c,
-    };
-    final mergedApps = <String, LibraryAppConfig>{
-      for (final a in builtIn.apps) a.id: a,
-    };
+    final mergedCategories = <String, LibraryCategoryConfig>{};
+    final mergedApps = <String, LibraryAppConfig>{};
 
-    // Merge any user-configured custom JSON catalog feeds
-    final customUrls = _ref.read(appSettingsProvider).customCatalogUrls;
-    for (final feedUrl in customUrls) {
-      final doc = await CatalogRepository.fetchCustomFeed(feedUrl);
+    if (settings.showBuiltInCatalog) {
+      for (final c in builtIn.categories) {
+        mergedCategories[c.id] = c;
+      }
+      for (final a in builtIn.apps) {
+        mergedApps[a.id] = a;
+      }
+    }
+
+    // Load enabled external catalog sources (external feeds override built-in
+    // entries on identical IDs or extend with new categories & apps)
+    final sources = settings.catalogSources;
+    for (final source in sources) {
+      if (!source.enabled) continue;
+      CatalogDocument? doc = CatalogRepository.loadCachedPayload(
+        _prefs,
+        source.id,
+      );
+
+      if (!source.isLocal && (doc == null || forceRefreshRemote)) {
+        final fetched = await CatalogRepository.fetchCustomFeedDetailed(
+          source.url,
+          sourceId: source.id,
+        );
+        if (fetched.isSuccess && fetched.document != null) {
+          doc = fetched.document!;
+          await CatalogRepository.saveCachedPayload(_prefs, source.id, doc);
+          await _ref.read(appSettingsProvider.notifier).upsertCatalogSource(
+                source.copyWith(
+                  name: doc.name,
+                  url: fetched.normalizedUrl,
+                  description: doc.description,
+                  author: doc.author,
+                  appCount: doc.apps.length,
+                  categoryCount: doc.categories.length,
+                  lastSyncedAt: DateTime.now(),
+                  clearError: true,
+                ),
+              );
+        } else if (fetched.error != null) {
+          await _ref.read(appSettingsProvider.notifier).upsertCatalogSource(
+                source.copyWith(lastError: fetched.error),
+              );
+        }
+      }
+
       if (doc == null) continue;
-      for (final cat in doc.categories) {
-        mergedCategories.putIfAbsent(cat.id, () => cat);
+      final baseSortOffset = mergedCategories.length;
+      for (var i = 0; i < doc.categories.length; i++) {
+        final cat = doc.categories[i];
+        mergedCategories.putIfAbsent(
+          cat.id,
+          () => LibraryCategoryConfig(
+            id: cat.id,
+            title: cat.title,
+            emoji: cat.emoji,
+            sortOrder: baseSortOffset + cat.sortOrder,
+          ),
+        );
       }
       for (final app in doc.apps) {
-        mergedApps.putIfAbsent(app.id, () => app);
+        mergedApps[app.id] = app;
       }
     }
 
     final cache = _readCache();
     final runtimeApps = mergedApps.values.map((config) {
-      final meta = cache[config.id] ?? CatalogRepository.buildInitialMetadata(config);
+      final cached = cache[config.id];
+      final initial = CatalogRepository.buildInitialMetadata(config);
+      // Preserve cached health status only if the primary URL didn't change
+      final meta = (cached != null && cached.resolvedUrl.isNotEmpty)
+          ? cached.copyWith(
+              title: config.nameOverride?.isNotEmpty == true
+                  ? config.nameOverride!
+                  : initial.title,
+              faviconUrl: config.faviconOverride?.isNotEmpty == true
+                  ? config.faviconOverride!
+                  : initial.faviconUrl,
+            )
+          : initial;
       return LibraryAppRuntime(config: config, metadata: meta);
     }).toList()
       ..sort((a, b) => b.config.priority.compareTo(a.config.priority));
@@ -109,9 +197,197 @@ class CatalogNotifier extends StateNotifier<CatalogState> {
       state = state.copyWith(
         categories: sortedCats,
         allApps: runtimeApps,
+        builtInAppCount: builtIn.apps.length,
         isLoading: false,
       );
     }
+  }
+
+  /// Validates and fetches a remote catalog URL without saving it yet (used for
+  /// deep-link confirmation dialogs and previewing feeds before subscribing).
+  Future<CatalogFetchResult> previewRemoteFeed(String rawUrl) {
+    return CatalogRepository.fetchCustomFeedDetailed(
+      rawUrl,
+      sourceId: 'preview',
+    );
+  }
+
+  /// Fetches, validates, caches, and subscribes to a remote JSON catalog feed.
+  Future<CatalogActionOutcome> addRemoteFeed(String rawUrl) async {
+    final normalized = CatalogRepository.normalizeFeedUrl(rawUrl);
+    if (normalized == null) {
+      return const CatalogActionOutcome(
+        success: false,
+        message: 'Enter a valid http:// or https:// JSON URL.',
+      );
+    }
+
+    final sourceId = 'url_${normalized.hashCode.toUnsigned(32)}';
+    final res = await CatalogRepository.fetchCustomFeedDetailed(
+      normalized,
+      sourceId: sourceId,
+    );
+    if (!res.isSuccess || res.document == null) {
+      return CatalogActionOutcome(
+        success: false,
+        message: res.error ?? 'Could not load catalog feed.',
+      );
+    }
+
+    final doc = res.document!;
+    final source = CatalogFeedSource(
+      id: sourceId,
+      name: doc.name,
+      url: res.normalizedUrl,
+      isLocal: false,
+      enabled: true,
+      description: doc.description,
+      author: doc.author,
+      appCount: doc.apps.length,
+      categoryCount: doc.categories.length,
+      lastSyncedAt: DateTime.now(),
+    );
+
+    await CatalogRepository.saveCachedPayload(_prefs, sourceId, doc);
+    await _ref.read(appSettingsProvider.notifier).upsertCatalogSource(source);
+    await loadCatalog();
+
+    return CatalogActionOutcome(
+      success: true,
+      message: 'Added "${doc.name}" (${doc.apps.length} sites).',
+      source: source,
+    );
+  }
+
+  /// Parses, validates, and saves a local JSON catalog (from file picker or pasted JSON).
+  Future<CatalogActionOutcome> importLocalCatalogJson(
+    String rawJson, {
+    String? fallbackName,
+  }) async {
+    try {
+      final sourceId = 'local_${DateTime.now().millisecondsSinceEpoch}';
+      final parsed = CatalogRepository.parseAndValidateCatalogJson(
+        rawJson,
+        sourceFeed: sourceId,
+        fallbackName: fallbackName,
+      );
+      final doc = parsed.document;
+      final source = CatalogFeedSource(
+        id: sourceId,
+        name: doc.name,
+        url: '',
+        isLocal: true,
+        enabled: true,
+        description: doc.description,
+        author: doc.author,
+        appCount: doc.apps.length,
+        categoryCount: doc.categories.length,
+        lastSyncedAt: DateTime.now(),
+      );
+
+      await CatalogRepository.saveCachedPayload(_prefs, sourceId, doc);
+      await _ref.read(appSettingsProvider.notifier).upsertCatalogSource(source);
+      await loadCatalog();
+
+      return CatalogActionOutcome(
+        success: true,
+        message: 'Imported "${doc.name}" (${doc.apps.length} sites).',
+        source: source,
+      );
+    } on FormatException catch (e) {
+      return CatalogActionOutcome(success: false, message: e.message);
+    } catch (e) {
+      return CatalogActionOutcome(
+        success: false,
+        message: 'Invalid catalog JSON: $e',
+      );
+    }
+  }
+
+  Future<void> toggleFeed(String sourceId, bool enabled) async {
+    final sources = _ref.read(appSettingsProvider).catalogSources;
+    final match = sources.where((s) => s.id == sourceId).firstOrNull;
+    if (match == null) return;
+    await _ref
+        .read(appSettingsProvider.notifier)
+        .upsertCatalogSource(match.copyWith(enabled: enabled));
+    await loadCatalog();
+  }
+
+  Future<void> setShowBuiltInCatalog(bool show) async {
+    await _ref.read(appSettingsProvider.notifier).setShowBuiltInCatalog(show);
+    await loadCatalog();
+  }
+
+  Future<CatalogActionOutcome> refreshFeed(String sourceId) async {
+    final sources = _ref.read(appSettingsProvider).catalogSources;
+    final match = sources.where((s) => s.id == sourceId).firstOrNull;
+    if (match == null || match.isLocal) {
+      return const CatalogActionOutcome(
+        success: false,
+        message: 'Local catalogs cannot be refreshed from network.',
+      );
+    }
+    state = state.copyWith(isSyncingFeeds: true);
+    try {
+      final res = await CatalogRepository.fetchCustomFeedDetailed(
+        match.url,
+        sourceId: match.id,
+      );
+      if (res.isSuccess && res.document != null) {
+        final doc = res.document!;
+        await CatalogRepository.saveCachedPayload(_prefs, match.id, doc);
+        final updated = match.copyWith(
+          name: doc.name,
+          url: res.normalizedUrl,
+          description: doc.description,
+          author: doc.author,
+          appCount: doc.apps.length,
+          categoryCount: doc.categories.length,
+          lastSyncedAt: DateTime.now(),
+          clearError: true,
+        );
+        await _ref
+            .read(appSettingsProvider.notifier)
+            .upsertCatalogSource(updated);
+        await loadCatalog();
+        return CatalogActionOutcome(
+          success: true,
+          message: 'Updated "${doc.name}" (${doc.apps.length} sites).',
+          source: updated,
+        );
+      } else {
+        await _ref.read(appSettingsProvider.notifier).upsertCatalogSource(
+              match.copyWith(lastError: res.error ?? 'Sync failed'),
+            );
+        return CatalogActionOutcome(
+          success: false,
+          message: res.error ?? 'Could not refresh catalog.',
+        );
+      }
+    } finally {
+      if (mounted) state = state.copyWith(isSyncingFeeds: false);
+    }
+  }
+
+  Future<void> refreshAllRemoteFeeds() async {
+    if (state.isSyncingFeeds) return;
+    state = state.copyWith(isSyncingFeeds: true);
+    try {
+      await loadCatalog(forceRefreshRemote: true);
+    } finally {
+      if (mounted) state = state.copyWith(isSyncingFeeds: false);
+    }
+  }
+
+  Future<void> removeFeed(String sourceId) async {
+    await CatalogRepository.deleteCachedPayload(_prefs, sourceId);
+    await _ref.read(appSettingsProvider.notifier).removeCatalogSource(sourceId);
+    await loadCatalog();
+  }
+
+  CatalogDocument? loadSourceDocument(String sourceId) {
+    return CatalogRepository.loadCachedPayload(_prefs, sourceId);
   }
 
   /// On-demand throttled catalog health validation (max 4 concurrent requests).
@@ -172,12 +448,14 @@ class CatalogNotifier extends StateNotifier<CatalogState> {
   }
 }
 
-final catalogNotifierProvider = StateNotifierProvider<CatalogNotifier, CatalogState>((ref) {
+final catalogNotifierProvider =
+    StateNotifierProvider<CatalogNotifier, CatalogState>((ref) {
   final prefs = ref.watch(sharedPreferencesProvider);
   return CatalogNotifier(prefs, ref);
 });
 
-final defaultLibraryCategoriesProvider = Provider<List<LibraryCategoryConfig>>((ref) {
+final defaultLibraryCategoriesProvider =
+    Provider<List<LibraryCategoryConfig>>((ref) {
   return ref.watch(catalogNotifierProvider).categories;
 });
 
@@ -190,13 +468,16 @@ final defaultLibraryProvider = Provider<List<LibraryAppRuntime>>((ref) {
   final installedIds = appState.apps.map((a) => a.id).toSet();
 
   return catalog.allApps.where((item) {
-    final urls = {item.config.primaryUrl, item.metadata.resolvedUrl, ...item.config.mirrors}
-        .map(_norm)
-        .toSet();
+    final urls = {
+      item.config.primaryUrl,
+      item.metadata.resolvedUrl,
+      ...item.config.mirrors,
+    }.map(_norm).toSet();
     if (installedIds.contains(item.config.id)) return false;
     if (installedUrls.intersection(urls).isNotEmpty) return false;
     return true;
   }).toList();
 });
 
-String _norm(String url) => url.trim().toLowerCase().replaceFirst(RegExp(r'/$'), '');
+String _norm(String url) =>
+    url.trim().toLowerCase().replaceFirst(RegExp(r'/$'), '');
