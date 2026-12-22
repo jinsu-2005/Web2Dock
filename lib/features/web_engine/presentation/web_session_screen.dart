@@ -898,18 +898,18 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
                         behavior: HitTestBehavior.opaque,
                         onTap: _toggleControls,
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                           child: Container(
                             width: settings.notchAppearance == 'dot'
-                                ? 36
+                                ? 32
                                 : settings.notchAppearance == 'bar'
-                                    ? 180
-                                    : 120,
+                                    ? 104
+                                    : 68,
                             height: settings.notchAppearance == 'dot'
-                                ? 36
+                                ? 32
                                 : settings.notchAppearance == 'bar'
-                                    ? 10
-                                    : 26,
+                                    ? 8
+                                    : 22,
                             decoration: BoxDecoration(
                               color: scheme.surfaceContainerHigh
                                   .withValues(alpha: settings.notchTransparency),

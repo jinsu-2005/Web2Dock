@@ -114,7 +114,7 @@ class CatalogRepository {
       title: app.nameOverride?.isNotEmpty == true ? app.nameOverride! : cleanHost,
       faviconUrl: app.faviconOverride?.isNotEmpty == true
           ? app.faviconOverride!
-          : MetadataFetcher.googleFaviconUrl(host, size: 64),
+          : MetadataFetcher.googleFaviconUrl(host, size: 128),
       themeColorHex: '#6366F1',
       health: CatalogHealthStatus.unknown,
     );

@@ -268,7 +268,6 @@ class _AddWebsiteScreenState extends ConsumerState<AddWebsiteScreen> {
   }
 
   Widget _buildUrlStep(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final isFetching = _step == _OnboardingStep.fetching;
 
@@ -280,19 +279,12 @@ class _AddWebsiteScreenState extends ConsumerState<AddWebsiteScreen> {
         children: [
           const SizedBox(height: 12),
           Text(
-            'Turn any website into an app',
+            'Enter a website URL',
             style: textTheme.headlineSmall?.copyWith(
               fontWeight: FontWeight.w700,
             ),
           ),
-          const SizedBox(height: 8),
-          Text(
-            'Web2Dock isolates cookies and storage per app and fetches the site icon and theme color automatically.',
-            style: textTheme.bodyMedium?.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 20),
           TextField(
             controller: _urlController,
             focusNode: _urlFocusNode,
@@ -466,8 +458,7 @@ class _AddWebsiteScreenState extends ConsumerState<AddWebsiteScreen> {
               children: [
                 SwitchListTile(
                   secondary: Icon(Icons.shield_outlined, color: scheme.primary),
-                  title: const Text('Web2Dock Shield'),
-                  subtitle: const Text('Block ads, pop-ups, and trackers'),
+                  title: const Text('Ad Blocker', style: TextStyle(fontWeight: FontWeight.w600)),
                   value: _shieldEnabled,
                   onChanged: (v) => setState(() => _shieldEnabled = v),
                 ),
@@ -477,8 +468,7 @@ class _AddWebsiteScreenState extends ConsumerState<AddWebsiteScreen> {
                     Icons.desktop_windows_outlined,
                     color: scheme.secondary,
                   ),
-                  title: const Text('Desktop Mode'),
-                  subtitle: const Text('Request the desktop site layout'),
+                  title: const Text('Desktop Mode', style: TextStyle(fontWeight: FontWeight.w600)),
                   value: _desktopMode,
                   onChanged: (v) => setState(() => _desktopMode = v),
                 ),
@@ -488,10 +478,8 @@ class _AddWebsiteScreenState extends ConsumerState<AddWebsiteScreen> {
                     Icons.visibility_off_outlined,
                     color: scheme.tertiary,
                   ),
-                  title: const Text('Incognito Session'),
-                  subtitle: const Text(
-                    'Wipe isolated profile when the app closes',
-                  ),
+                  title: const Text('Incognito', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('Clears data on close', style: TextStyle(fontSize: 11.5)),
                   value: _isIncognito,
                   onChanged: (v) => setState(() => _isIncognito = v),
                 ),
@@ -502,10 +490,7 @@ class _AddWebsiteScreenState extends ConsumerState<AddWebsiteScreen> {
                       Icons.fingerprint_rounded,
                       color: scheme.primary,
                     ),
-                    title: const Text('Biometric Lock'),
-                    subtitle: const Text(
-                      'Require fingerprint, face, or PIN to open',
-                    ),
+                    title: const Text('Biometric Lock', style: TextStyle(fontWeight: FontWeight.w600)),
                     value: _isBiometricLocked,
                     onChanged: (v) => setState(() => _isBiometricLocked = v),
                   ),
@@ -516,8 +501,7 @@ class _AddWebsiteScreenState extends ConsumerState<AddWebsiteScreen> {
                     Icons.add_to_home_screen_rounded,
                     color: scheme.primary,
                   ),
-                  title: const Text('Pin to Home Screen'),
-                  subtitle: const Text('Add a launcher icon for quick access'),
+                  title: const Text('Pin to Home Screen', style: TextStyle(fontWeight: FontWeight.w600)),
                   value: _pinShortcut,
                   onChanged: (v) => setState(() => _pinShortcut = v),
                 ),

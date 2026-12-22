@@ -30,10 +30,10 @@ void main() {
       (call) async {
         if (call.method == 'getStats') {
           return {
-            'networkRules': 1200,
+            'networkRules': 42500,
             'exceptionRules': 45,
-            'cosmeticRules': 300,
-            'loadedFiles': 2,
+            'cosmeticRules': 3200,
+            'loadedFiles': 5,
           };
         }
         return null;
@@ -59,18 +59,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Web2Dock'), findsOneWidget);
-    expect(find.text('Add Website'), findsOneWidget);
+    expect(find.text('Search apps & catalog…'), findsOneWidget);
     expect(find.byTooltip('Manage categories'), findsOneWidget);
-    expect(find.text('Verified Catalog'), findsOneWidget);
-    expect(find.text('Check Health'), findsOneWidget);
-
-    // Toggle search bar on and verify unified hint
-    await tester.tap(find.byTooltip('Search'));
-    await tester.pumpAndSettle();
-    expect(find.text('Search installed apps & catalog…'), findsOneWidget);
+    expect(find.text('Catalog'), findsOneWidget);
+    expect(find.text('Check'), findsOneWidget);
   });
 
-  testWidgets('AdvancedSettingsScreen renders Shield diagnostics and Backup options',
+  testWidgets('AdvancedSettingsScreen renders concise bold settings and Shield stats',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -87,14 +82,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Settings'), findsOneWidget);
-    expect(find.text('Enable Shield Globally'), findsOneWidget);
-    expect(find.text('1200 network & 300 cosmetic rules active'), findsOneWidget);
+    expect(find.text('Ad Blocker'), findsOneWidget);
+    expect(find.text('42.5k rules active'), findsOneWidget);
 
     await tester.scrollUntilVisible(
-      find.text('Export Backup (JSON)'),
+      find.text('Export Backup'),
       350,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Export Backup (JSON)'), findsOneWidget);
+    expect(find.text('Export Backup'), findsOneWidget);
   });
 }

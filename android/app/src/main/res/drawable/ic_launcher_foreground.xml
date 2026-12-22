@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer upper glowing halo arc (safe-zone framed: y=21..58, x=23..85) -->
+    <path
+        android:pathData="M26.5,58.5 A28.5,28.5 0 1,1 81.5,58.5"
+        android:fillColor="@android:color/transparent"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="22"
+                android:endX="54"
+                android:endY="60">
+                <item android:offset="0.0" android:color="#5AF8FA" />
+                <item android:offset="0.55" android:color="#39B2FF" />
+                <item android:offset="1.0" android:color="#2E7DFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Inner globe dome outline -->
+    <path
+        android:pathData="M32.5,57.5 A22.5,22.5 0 1,1 75.5,57.5"
+        android:fillColor="@android:color/transparent"
+        android:strokeWidth="2.1"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="28"
+                android:endX="54"
+                android:endY="58">
+                <item android:offset="0.0" android:color="#49EBFA" />
+                <item android:offset="1.0" android:color="#267BFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Globe central meridian -->
+    <path
+        android:pathData="M54,28.5 L54,46.5"
+        android:fillColor="@android:color/transparent"
+        android:strokeWidth="2.1"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="28.5"
+                android:endX="54"
+                android:endY="46.5">
+                <item android:offset="0.0" android:color="#47E8FA" />
+                <item android:offset="1.0" android:color="#2375F5" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Globe left & right curved longitude arcs -->
+    <path
+        android:pathData="M51,29 C41.5,35.5 39,47.5 41.5,59"
+        android:fillColor="@android:color/transparent"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="46"
+                android:startY="29"
+                android:endX="42"
+                android:endY="59">
+                <item android:offset="0.0" android:color="#44E0FA" />
+                <item android:offset="1.0" android:color="#226FE8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M57,29 C66.5,35.5 69,47.5 66.5,59"
+        android:fillColor="@android:color/transparent"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="62"
+                android:startY="29"
+                android:endX="66"
+                android:endY="59">
+                <item android:offset="0.0" android:color="#44E0FA" />
+                <item android:offset="1.0" android:color="#226FE8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Globe upper latitude curve -->
+    <path
+        android:pathData="M34.5,41.5 Q54,36.5 73.5,41.5"
+        android:fillColor="@android:color/transparent"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="34.5"
+                android:startY="39"
+                android:endX="73.5"
+                android:endY="39">
+                <item android:offset="0.0" android:color="#39B8FF" />
+                <item android:offset="0.5" android:color="#4FEFFA" />
+                <item android:offset="1.0" android:color="#39B8FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Globe subtle lower latitude side accents -->
+    <path
+        android:pathData="M33,51.5 Q39.5,52.2 44.5,52.2 M63.5,52.2 Q68.5,52.2 75,51.5"
+        android:fillColor="@android:color/transparent"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:strokeColor="#2779EB" />
+
+    <!-- Center softly rounded Play triangle -->
+    <path android:pathData="M48.5,48.3 C48.5,46.6 50.3,45.6 51.8,46.4 L62.0,52.4 C63.5,53.3 63.5,55.5 62.0,56.4 L51.8,62.4 C50.3,63.2 48.5,62.2 48.5,60.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="48.5"
+                android:startY="46.5"
+                android:endX="63"
+                android:endY="62">
+                <item android:offset="0.0" android:color="#61FAFD" />
+                <item android:offset="0.55" android:color="#4AC5FF" />
+                <item android:offset="1.0" android:color="#4D91FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Upper left sweeping wing/dock arc -->
+    <path android:pathData="M23.5,51.8 C27.8,60.5 39.2,67.0 52.8,71.2 C42.8,74.2 31.8,70.2 26.2,62.2 C24.0,59.0 22.8,55.3 23.5,51.8 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="23"
+                android:startY="52"
+                android:endX="52.8"
+                android:endY="72">
+                <item android:offset="0.0" android:color="#53F5FA" />
+                <item android:offset="0.55" android:color="#49A8FF" />
+                <item android:offset="1.0" android:color="#7B8EFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Upper right sweeping wing/dock arc -->
+    <path android:pathData="M84.5,51.8 C80.2,60.5 68.8,67.0 55.2,71.2 C65.2,74.2 76.2,70.2 81.8,62.2 C84.0,59.0 85.2,55.3 84.5,51.8 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="55.2"
+                android:startY="72"
+                android:endX="85"
+                android:endY="52">
+                <item android:offset="0.0" android:color="#748DFF" />
+                <item android:offset="0.55" android:color="#7CA3FF" />
+                <item android:offset="1.0" android:color="#8FD8FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Lower sweeping cradle/dock swoosh -->
+    <path android:pathData="M26.2,65.2 C35.5,75.8 54.0,79.5 72.0,72.8 C76.6,71.0 80.5,68.2 82.8,64.8 C80.8,73.5 72.5,81.2 60.2,83.8 C44.5,87.0 30.2,79.5 26.2,65.2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="26"
+                android:startY="72"
+                android:endX="83"
+                android:endY="76">
+                <item android:offset="0.0" android:color="#4C9EFF" />
+                <item android:offset="0.55" android:color="#7584FF" />
+                <item android:offset="1.0" android:color="#A792FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

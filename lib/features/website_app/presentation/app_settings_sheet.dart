@@ -73,7 +73,7 @@ class _AppSettingsSheetState extends ConsumerState<AppSettingsSheet> {
       padding: EdgeInsets.only(
         left: 20,
         right: 20,
-        top: 16,
+        top: 14,
         bottom: MediaQuery.of(context).viewInsets.bottom + 24,
       ),
       child: SingleChildScrollView(
@@ -91,17 +91,19 @@ class _AppSettingsSheetState extends ConsumerState<AppSettingsSheet> {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             Text(
-              'WebApp Settings',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+              'App Settings',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
 
             TextField(
               controller: _nameController,
               decoration: const InputDecoration(
-                labelText: 'Display Name',
+                labelText: 'App Name',
                 border: OutlineInputBorder(),
               ),
               onChanged: (v) {
@@ -113,35 +115,46 @@ class _AppSettingsSheetState extends ConsumerState<AppSettingsSheet> {
                 );
               },
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
 
-            // Security & Privacy Quick Toggles
             if (_biometricAvailable)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 secondary: Icon(Icons.fingerprint_rounded, color: scheme.primary),
-                title: const Text('Biometric App Lock'),
-                subtitle: const Text('Require fingerprint, face, or PIN to open'),
+                title: const Text(
+                  'Biometric Lock',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
                 value: _app.isBiometricLocked,
                 onChanged: (v) => _update(_app.copyWith(isBiometricLocked: v)),
               ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              secondary: Icon(Icons.visibility_off_outlined, color: scheme.secondary),
-              title: const Text('Incognito Session'),
-              subtitle: const Text('Automatically wipe isolated profile on exit'),
+              secondary: Icon(
+                Icons.visibility_off_outlined,
+                color: scheme.secondary,
+              ),
+              title: const Text(
+                'Incognito Mode',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                'Clears data on close',
+                style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+              ),
               value: _app.isIncognito,
               onChanged: (v) => _update(_app.copyWith(isIncognito: v)),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
 
             Text(
-              'PER-APP OVERRIDES',
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: scheme.primary,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.0,
-                  ),
+              'OVERRIDES',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.0,
+                color: scheme.primary,
+              ),
             ),
             const SizedBox(height: 8),
             Card(
@@ -149,87 +162,103 @@ class _AppSettingsSheetState extends ConsumerState<AppSettingsSheet> {
               child: Column(
                 children: [
                   _OverrideSegmented(
-                    label: 'Web2Dock Shield',
+                    label: 'Ad Blocker',
                     currentValue: _app.shieldEnabledOverride,
                     globalValue: settings.adBlockerEnabled,
-                    onChanged: (v) => _update(_app.copyWith(shieldEnabledOverride: v)),
+                    onChanged: (v) =>
+                        _update(_app.copyWith(shieldEnabledOverride: v)),
                   ),
                   const Divider(height: 1),
                   _OverrideSegmented(
                     label: 'Desktop Mode',
                     currentValue: _app.desktopModeOverride,
                     globalValue: settings.defaultMode == AppDefaultMode.desktop,
-                    onChanged: (v) => _update(_app.copyWith(desktopModeOverride: v)),
+                    onChanged: (v) =>
+                        _update(_app.copyWith(desktopModeOverride: v)),
                   ),
                   const Divider(height: 1),
                   _OverrideSegmented(
-                    label: 'HTTPS-Only Mode',
+                    label: 'HTTPS-Only',
                     currentValue: _app.httpsOnlyOverride,
                     globalValue: settings.httpsOnlyEnabled,
-                    onChanged: (v) => _update(_app.copyWith(httpsOnlyOverride: v)),
+                    onChanged: (v) =>
+                        _update(_app.copyWith(httpsOnlyOverride: v)),
                   ),
                   const Divider(height: 1),
                   _OverrideSegmented(
                     label: 'JavaScript',
                     currentValue: _app.jsEnabledOverride,
                     globalValue: settings.javascriptEnabled,
-                    onChanged: (v) => _update(_app.copyWith(jsEnabledOverride: v)),
+                    onChanged: (v) =>
+                        _update(_app.copyWith(jsEnabledOverride: v)),
                   ),
                   if (!isJsActive)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
                       child: Text(
-                        'Disabling JavaScript breaks logins, media players, and most interactive apps.',
-                        style: TextStyle(color: scheme.error, fontSize: 12),
+                        'May break logins and video players.',
+                        style: TextStyle(color: scheme.error, fontSize: 11.5),
                       ),
                     ),
                   const Divider(height: 1),
                   _OverrideSegmented(
-                    label: 'Accept Cookies',
+                    label: 'Cookies',
                     currentValue: _app.cookiesEnabledOverride,
                     globalValue: settings.cookiesEnabled,
-                    onChanged: (v) => _update(_app.copyWith(cookiesEnabledOverride: v)),
+                    onChanged: (v) =>
+                        _update(_app.copyWith(cookiesEnabledOverride: v)),
                   ),
                   const Divider(height: 1),
                   _OverrideSegmented(
                     label: 'Third-Party Cookies',
                     currentValue: _app.thirdPartyCookiesEnabledOverride,
                     globalValue: settings.thirdPartyCookiesEnabled,
-                    onChanged: (v) => _update(_app.copyWith(thirdPartyCookiesEnabledOverride: v)),
+                    onChanged: (v) => _update(
+                      _app.copyWith(thirdPartyCookiesEnabledOverride: v),
+                    ),
                   ),
                   const Divider(height: 1),
                   _OverrideSegmented(
-                    label: 'Pinch-to-Zoom',
+                    label: 'Pinch to Zoom',
                     currentValue: _app.pinchToZoomEnabledOverride,
                     globalValue: settings.pinchToZoomEnabled,
-                    onChanged: (v) => _update(_app.copyWith(pinchToZoomEnabledOverride: v)),
+                    onChanged: (v) =>
+                        _update(_app.copyWith(pinchToZoomEnabledOverride: v)),
                   ),
                   const Divider(height: 1),
                   _OverrideSegmented(
                     label: 'Load Images',
                     currentValue: _app.loadImagesEnabledOverride,
                     globalValue: settings.loadImagesEnabled,
-                    onChanged: (v) => _update(_app.copyWith(loadImagesEnabledOverride: v)),
+                    onChanged: (v) =>
+                        _update(_app.copyWith(loadImagesEnabledOverride: v)),
                   ),
                   const Divider(height: 1),
                   _OverrideSegmented(
-                    label: 'Open External Links Outside App',
+                    label: 'External Links',
                     currentValue: _app.openLinksExternallyOverride,
                     globalValue: settings.openLinksExternally,
-                    onChanged: (v) => _update(_app.copyWith(openLinksExternallyOverride: v)),
+                    onChanged: (v) =>
+                        _update(_app.copyWith(openLinksExternallyOverride: v)),
                   ),
                   const Divider(height: 1),
                   _OverrideSegmented(
                     label: 'Auto Refresh',
                     currentValue: _app.autoRefreshEnabledOverride,
                     globalValue: settings.autoRefreshEnabled,
-                    onChanged: (v) => _update(_app.copyWith(autoRefreshEnabledOverride: v)),
+                    onChanged: (v) =>
+                        _update(_app.copyWith(autoRefreshEnabledOverride: v)),
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                     child: Row(
                       children: [
-                        const Expanded(child: Text('Refresh Interval (seconds)')),
+                        const Expanded(
+                          child: Text(
+                            'Refresh Seconds',
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
                         SizedBox(
                           width: 84,
                           child: TextField(
@@ -245,7 +274,10 @@ class _AppSettingsSheetState extends ConsumerState<AppSettingsSheet> {
                               final parsed = int.tryParse(v.trim());
                               _update(
                                 _app.copyWith(
-                                  autoRefreshIntervalOverride: parsed?.clamp(5, 3600),
+                                  autoRefreshIntervalOverride: parsed?.clamp(
+                                    5,
+                                    3600,
+                                  ),
                                 ),
                               );
                             },
@@ -263,8 +295,17 @@ class _AppSettingsSheetState extends ConsumerState<AppSettingsSheet> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Text('Text Zoom'),
-                            Text('$currentZoom%', style: const TextStyle(fontWeight: FontWeight.w600)),
+                            const Text(
+                              'Text Size',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            Text(
+                              '$currentZoom%',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: scheme.primary,
+                              ),
+                            ),
                           ],
                         ),
                         Slider(
@@ -272,7 +313,8 @@ class _AppSettingsSheetState extends ConsumerState<AppSettingsSheet> {
                           min: 70,
                           max: 160,
                           divisions: 9,
-                          onChanged: (v) => _update(_app.copyWith(textZoomOverride: v.round())),
+                          onChanged: (v) =>
+                              _update(_app.copyWith(textZoomOverride: v.round())),
                         ),
                       ],
                     ),
@@ -282,12 +324,10 @@ class _AppSettingsSheetState extends ConsumerState<AppSettingsSheet> {
             ),
             const SizedBox(height: 12),
 
-            // Per-app Custom User-Agent
             TextField(
               controller: _customUaController,
               decoration: const InputDecoration(
-                labelText: 'Custom User-Agent (optional)',
-                hintText: 'Leave blank to inherit global UA',
+                labelText: 'Custom User-Agent',
                 border: OutlineInputBorder(),
               ),
               onSubmitted: (v) => _update(_app.copyWith(customUserAgent: v.trim())),
@@ -318,28 +358,31 @@ class _AppSettingsSheetState extends ConsumerState<AppSettingsSheet> {
                     ),
                   );
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Restored all per-app overrides to global defaults.')),
+                    const SnackBar(content: Text('Reset to defaults.')),
                   );
                 },
                 icon: const Icon(Icons.restore_rounded),
-                label: const Text('Restore Global Defaults'),
+                label: const Text('Reset Overrides'),
               ),
             ),
             const SizedBox(height: 16),
 
             Text(
               'ACTIONS',
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: scheme.primary,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.0,
-                  ),
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.0,
+                color: scheme.primary,
+              ),
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.share_rounded),
-              title: const Text('Share URL'),
-              subtitle: Text(_app.url, maxLines: 1, overflow: TextOverflow.ellipsis),
+              title: const Text(
+                'Share Link',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
               onTap: () {
                 SharePlus.instance.share(
                   ShareParams(
@@ -353,26 +396,44 @@ class _AppSettingsSheetState extends ConsumerState<AppSettingsSheet> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.edit_outlined),
-              title: const Text('Customize Icon & Identity'),
+              title: const Text(
+                'Edit App',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
               onTap: widget.onCustomize,
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.add_to_home_screen_rounded),
-              title: const Text('Pin Shortcut to Home Screen'),
+              title: const Text(
+                'Pin Shortcut',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
               onTap: widget.onPinShortcut,
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.cleaning_services_outlined),
-              title: const Text('Clear Isolated Storage & Cookies'),
-              subtitle: const Text('Deletes cookies, cache, and local storage for this app only'),
+              title: const Text(
+                'Clear App Data',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                'This app only',
+                style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+              ),
               onTap: widget.onClearData,
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: Icon(Icons.delete_outline_rounded, color: scheme.error),
-              title: Text('Uninstall App', style: TextStyle(color: scheme.error)),
+              title: Text(
+                'Uninstall',
+                style: TextStyle(
+                  color: scheme.error,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               onTap: widget.onUninstall,
             ),
           ],
@@ -402,7 +463,10 @@ class _OverrideSegmented extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+          ),
           const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
@@ -411,7 +475,9 @@ class _OverrideSegmented extends StatelessWidget {
               segments: [
                 ButtonSegment<bool?>(
                   value: null,
-                  label: FittedBox(child: Text('Inherit (${globalValue ? "On" : "Off"})')),
+                  label: FittedBox(
+                    child: Text('Auto (${globalValue ? "On" : "Off"})'),
+                  ),
                 ),
                 const ButtonSegment<bool?>(value: true, label: Text('On')),
                 const ButtonSegment<bool?>(value: false, label: Text('Off')),

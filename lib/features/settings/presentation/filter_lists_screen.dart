@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../platform/shield_channel.dart';
 import '../../shield/data/filter_list_manager.dart';
-import '../../shield/data/filter_list_urls.dart';
 import 'app_settings_provider.dart';
 
 class FilterListsScreen extends ConsumerStatefulWidget {
@@ -32,14 +31,17 @@ class _FilterListsScreenState extends ConsumerState<FilterListsScreen> {
     setState(() => _isUpdating = true);
     try {
       final settings = ref.read(appSettingsProvider);
-      final stats = await FilterListManager.syncWithEngine(settings, forceDownload: force);
+      final stats = await FilterListManager.syncWithEngine(
+        settings,
+        forceDownload: force,
+      );
       await ref.read(appSettingsProvider.notifier).markFilterListsUpdated();
       if (!mounted) return;
       setState(() => _stats = stats);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Loaded ${stats.networkRules} network & ${stats.cosmeticRules} cosmetic rules (${stats.loadedFiles} lists).',
+            '${stats.networkRules} rules active (${stats.loadedFiles} lists).',
           ),
         ),
       );
@@ -59,7 +61,9 @@ class _FilterListsScreenState extends ConsumerState<FilterListsScreen> {
       disabledSet.add(id);
       enabledSet.remove(id);
     }
-    await ref.read(appSettingsProvider.notifier).updateSettings(
+    await ref
+        .read(appSettingsProvider.notifier)
+        .updateSettings(
           settings.copyWith(
             enabledFilterLists: enabledSet.toList(),
             disabledFilterLists: disabledSet.toList(),
@@ -97,15 +101,14 @@ class _FilterListsScreenState extends ConsumerState<FilterListsScreen> {
     final submitted = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Add Custom Filter List'),
+        title: const Text('Add Filter List'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: nameCtrl,
               decoration: const InputDecoration(
-                labelText: 'List Name',
-                hintText: 'e.g. AdGuard Annoyances',
+                labelText: 'Name',
                 border: OutlineInputBorder(),
               ),
             ),
@@ -114,7 +117,7 @@ class _FilterListsScreenState extends ConsumerState<FilterListsScreen> {
               controller: urlCtrl,
               keyboardType: TextInputType.url,
               decoration: const InputDecoration(
-                labelText: 'ABP / uBO Filter List URL',
+                labelText: 'Filter URL',
                 hintText: 'https://example.com/filter.txt',
                 border: OutlineInputBorder(),
               ),
@@ -122,8 +125,14 @@ class _FilterListsScreenState extends ConsumerState<FilterListsScreen> {
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Add'),
+          ),
         ],
       ),
     );
@@ -159,115 +168,172 @@ class _FilterListsScreenState extends ConsumerState<FilterListsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Shield Filter Lists'),
+        title: const Text(
+          'Filter Lists',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
         actions: [
           TextButton.icon(
             onPressed: _isUpdating ? null : () => _syncNow(force: true),
             icon: _isUpdating
                 ? const SizedBox(
-                    width: 16,
-                    height: 16,
+                    width: 15,
+                    height: 15,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(Icons.refresh_rounded),
+                : const Icon(Icons.refresh_rounded, size: 18),
             label: const Text('Update'),
+          ),
+          IconButton(
+            tooltip: 'Add custom list',
+            icon: const Icon(Icons.add_rounded),
+            onPressed: _showAddCustomDialog,
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _showAddCustomDialog,
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Custom List'),
-      ),
       body: ListView(
-        padding: const EdgeInsets.only(bottom: 96),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: [
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF22C55E).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.shield_rounded,
+                      color: Color(0xFF22C55E),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${_stats.networkRules} network • ${_stats.cosmeticRules} cosmetic',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14.5,
+                          ),
+                        ),
+                        Text(
+                          '${_stats.loadedFiles} active lists',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
           Padding(
-            padding: const EdgeInsets.all(16),
-            child: Card(
-              margin: EdgeInsets.zero,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Icon(Icons.shield_rounded, size: 32, color: scheme.primary),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${_stats.networkRules} network • ${_stats.cosmeticRules} cosmetic rules',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Lists are fetched on demand at runtime (not bundled in APK).',
-                            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-                          ),
-                        ],
+            padding: const EdgeInsets.only(left: 4, bottom: 8),
+            child: Text(
+              'BUILT-IN',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.0,
+                color: scheme.primary,
+              ),
+            ),
+          ),
+          Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (var i = 0; i < builtIn.length; i++) ...[
+                  if (i > 0) const Divider(height: 1, indent: 16),
+                  SwitchListTile(
+                    title: Text(
+                      builtIn[i].name,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-            child: Text(
-              'BUILT-IN LISTS',
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: scheme.primary,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.0,
+                    subtitle: Text(
+                      builtIn[i].description,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    value: builtIn[i].enabled,
+                    onChanged: (v) => _toggleBuiltIn(builtIn[i].id, v),
                   ),
+                ],
+              ],
             ),
           ),
-          for (final FilterList list in builtIn)
-            SwitchListTile(
-              title: Text(list.name),
-              subtitle: Text('${list.description}\nLicense: ${list.license}'),
-              isThreeLine: true,
-              value: list.enabled,
-              onChanged: (v) => _toggleBuiltIn(list.id, v),
-            ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
-            child: Text(
-              'CUSTOM LISTS',
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: scheme.primary,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.0,
-                  ),
-            ),
-          ),
-          if (custom.isEmpty)
+          if (custom.isNotEmpty) ...[
+            const SizedBox(height: 16),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              padding: const EdgeInsets.only(left: 4, bottom: 8),
               child: Text(
-                'No custom filter lists added yet. Tap "Custom List" to subscribe to any ABP/uBO URL.',
-                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
-              ),
-            )
-          else
-            for (var i = 0; i < custom.length; i++)
-              SwitchListTile(
-                title: Text((custom[i]['name'] as String?) ?? 'Custom List ${i + 1}'),
-                subtitle: Text(
-                  (custom[i]['url'] as String?) ?? '',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                'CUSTOM',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.0,
+                  color: scheme.primary,
                 ),
-                value: custom[i]['enabled'] == true,
-                secondary: IconButton(
-                  tooltip: 'Remove list',
-                  icon: Icon(Icons.delete_outline_rounded, color: scheme.error),
-                  onPressed: () => _deleteCustom(i),
-                ),
-                onChanged: (v) => _toggleCustom(i, v),
               ),
+            ),
+            Card(
+              margin: EdgeInsets.zero,
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  for (var i = 0; i < custom.length; i++) ...[
+                    if (i > 0) const Divider(height: 1, indent: 16),
+                    SwitchListTile(
+                      title: Text(
+                        (custom[i]['name'] as String?) ?? 'List ${i + 1}',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        (custom[i]['url'] as String?) ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      value: custom[i]['enabled'] == true,
+                      secondary: IconButton(
+                        tooltip: 'Remove list',
+                        icon: Icon(
+                          Icons.delete_outline_rounded,
+                          color: scheme.error,
+                        ),
+                        onPressed: () => _deleteCustom(i),
+                      ),
+                      onChanged: (v) => _toggleCustom(i, v),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );

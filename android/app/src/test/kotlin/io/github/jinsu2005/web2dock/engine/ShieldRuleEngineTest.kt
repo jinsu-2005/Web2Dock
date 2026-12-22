@@ -189,4 +189,21 @@ class ShieldRuleEngineTest {
         assertTrue(ShieldRuleEngine.evaluateRequest("https://site.com/pagead/js/adsbygoogle.js", "site.com").blocked)
         assertEquals(2, ShieldRuleEngine.getRuleCount())
     }
+
+    @Test
+    fun handlesSubdomainWildcardsAndLargeFilterListWithoutRegexOom() {
+        val bulk = ArrayList<String>(10_005)
+        for (i in 0 until 5_000) {
+            bulk.add("||ad$i.tracker.example^")
+            bulk.add("||cdn$i.ads.org/banner*v$i^")
+        }
+        bulk.add("||track.io/px*end|")
+
+        ShieldRuleEngine.loadFromLines(bulk)
+        assertTrue(ShieldRuleEngine.getRuleCount() >= 10_000)
+        assertTrue(ShieldRuleEngine.evaluateRequest("https://sub.cdn42.ads.org/banner_top_v42?x=1", "news.com").blocked)
+        assertFalse(ShieldRuleEngine.evaluateRequest("https://sub.cdn42.ads.org/banner_top_v420", "news.com").blocked)
+        assertTrue(ShieldRuleEngine.evaluateRequest("https://sub.track.io/px123end", "news.com").blocked)
+        assertFalse(ShieldRuleEngine.evaluateRequest("https://sub.track.io/px123endmore", "news.com").blocked)
+    }
 }

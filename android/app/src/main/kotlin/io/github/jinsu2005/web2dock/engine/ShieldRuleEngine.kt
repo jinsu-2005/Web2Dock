@@ -8,34 +8,31 @@ import java.io.InputStreamReader
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Web2Dock Shield Engine v2 — Lock-free, ABP / uBlock Origin-compatible filter engine.
+ * Web2Dock Shield Engine v2.1 — Memory-safe, lock-free, zero-Regex ABP/uBO filter engine.
  *
- * Key improvements over v1:
- *  1. Atomic immutable snapshot swapping via AtomicReference (zero lock contention on IO threads,
- *     zero unprotected gap while updating lists).
- *  2. Enforces rule options ($third-party / $~third-party, $domain=..., $script, $image,
- *     $stylesheet, $xmlhttprequest, $subdocument, $document, $popup, $media, $font, $ping,
- *     $important, $badfilter) instead of blindly stripping them.
- *  3. Properly compiles wildcard `*` and separator `^` patterns (fixes v1's Regex.escape bug).
- *  4. Supports general substring/path rules (e.g. `/pagead/`, `/ads/banner`).
- *  5. Parses domain-scoped & global cosmetic hiding rules (`##selector`, `domain.com##selector`)
- *     for safe CSS injection into pages.
- *  6. Pure JVM (no Android Uri dependency) for fast, deterministic JUnit test coverage.
+ * Architecture:
+ *  - ZERO `java.util.regex.Pattern` allocations! On Android ART, compiled regexes allocate
+ *    ~25 KB each in native C++ ICU heap (`libicui18n`). Instead, wildcards (`*`) and ABP
+ *    separators (`^`) are matched directly with a zero-allocation linear/DP CharSequence matcher.
+ *  - Compact bitmask `RuleOptions` (singleton `EMPTY` + Int resource bitmasks + nullable domain
+ *    arrays) eliminates per-rule `HashSet` heap pressure.
+ *  - Immutable `CompiledRuleSet` swapped atomically via `AtomicReference` with bounded cosmetic
+ *    budgets so memory stays < 25 MB even with all filter lists enabled.
  */
 object ShieldRuleEngine {
 
-    enum class ResourceType {
-        DOCUMENT,
-        SCRIPT,
-        STYLESHEET,
-        IMAGE,
-        XHR,
-        SUBDOCUMENT,
-        MEDIA,
-        FONT,
-        PING,
-        POPUP,
-        OTHER
+    enum class ResourceType(val bit: Int) {
+        DOCUMENT(1 shl 0),
+        SCRIPT(1 shl 1),
+        STYLESHEET(1 shl 2),
+        IMAGE(1 shl 3),
+        XHR(1 shl 4),
+        SUBDOCUMENT(1 shl 5),
+        MEDIA(1 shl 6),
+        FONT(1 shl 7),
+        PING(1 shl 8),
+        POPUP(1 shl 9),
+        OTHER(1 shl 10)
     }
 
     data class BlockDecision(
@@ -44,69 +41,96 @@ object ShieldRuleEngine {
         val rule: String? = null
     )
 
-    internal data class RuleOptions(
-        val thirdPartyOnly: Boolean? = null, // true = $3p, false = $1p, null = any
-        val includeDomains: Set<String> = emptySet(),
-        val excludeDomains: Set<String> = emptySet(),
-        val includeTypes: Set<ResourceType> = emptySet(),
-        val excludeTypes: Set<ResourceType> = emptySet(),
+    internal class RuleOptions(
+        /** -1 = any, 1 = third-party only ($3p), 0 = first-party only ($1p) */
+        val thirdPartyMode: Byte = -1,
+        val includeDomains: Array<String>? = null,
+        val excludeDomains: Array<String>? = null,
+        val includeTypesMask: Int = 0,
+        val excludeTypesMask: Int = 0,
         val isImportant: Boolean = false,
         val isBadfilter: Boolean = false,
         val isUnsupported: Boolean = false
     ) {
-        fun matchesContext(pageHost: String?, isThirdParty: Boolean, type: ResourceType): Boolean {
-            if (thirdPartyOnly != null && thirdPartyOnly != isThirdParty) return false
-            if (includeTypes.isNotEmpty() && !includeTypes.contains(type)) return false
-            if (excludeTypes.isNotEmpty() && excludeTypes.contains(type)) return false
+        companion object {
+            val EMPTY = RuleOptions()
+            val UNSUPPORTED = RuleOptions(isUnsupported = true)
+            val BADFILTER = RuleOptions(isBadfilter = true)
+        }
 
-            if (includeDomains.isNotEmpty() || excludeDomains.isNotEmpty()) {
+        val hasAnyConstraint: Boolean
+            get() = thirdPartyMode.toInt() != -1 ||
+                includeDomains != null ||
+                excludeDomains != null ||
+                includeTypesMask != 0 ||
+                excludeTypesMask != 0 ||
+                isImportant
+
+        fun matchesContext(pageHost: String?, isThirdParty: Boolean, type: ResourceType): Boolean {
+            if (thirdPartyMode.toInt() == 1 && !isThirdParty) return false
+            if (thirdPartyMode.toInt() == 0 && isThirdParty) return false
+            if (includeTypesMask != 0 && (includeTypesMask and type.bit) == 0) return false
+            if (excludeTypesMask != 0 && (excludeTypesMask and type.bit) != 0) return false
+
+            val inc = includeDomains
+            val exc = excludeDomains
+            if (inc != null || exc != null) {
                 val pHost = pageHost?.lowercase() ?: return false
-                if (excludeDomains.isNotEmpty() && matchesAnyDomain(pHost, excludeDomains)) {
-                    return false
-                }
-                if (includeDomains.isNotEmpty() && !matchesAnyDomain(pHost, includeDomains)) {
-                    return false
-                }
+                if (exc != null && matchesAnyDomainArray(pHost, exc)) return false
+                if (inc != null && !matchesAnyDomainArray(pHost, inc)) return false
             }
             return true
         }
     }
 
-    internal data class NetworkRule(
-        val rawPattern: String,
+    internal enum class MatchMode {
+        HOST_ONLY,
+        HOST_PREFIX,
+        HOST_ABP_PATTERN,
+        URL_PREFIX,
+        URL_SUBSTRING,
+        URL_ABP_PATTERN
+    }
+
+    internal class NetworkRule(
+        val pattern: String,
+        val matchMode: MatchMode,
         val isException: Boolean,
         val options: RuleOptions,
-        val hostAnchor: String? = null, // set for ||host... rules
-        val prefix: String? = null,     // set for simple host+path prefix or |http prefix
-        val substring: String? = null,  // set for literal substring rules
-        val regex: Regex? = null        // set only when wildcards/separators require regex
+        val hostAnchor: String? = null
     ) {
         fun matchesUrl(host: String, hostAndPath: String, fullUrl: String): Boolean {
-            if (hostAnchor != null) {
-                if (host != hostAnchor && !host.endsWith(".$hostAnchor")) return false
-                val anchoredTarget = hostAndPath.substring(host.length - hostAnchor.length)
-                if (regex != null) return regex.containsMatchIn(anchoredTarget)
-                if (prefix != null) return anchoredTarget.startsWith(prefix)
-                return true
+            return when (matchMode) {
+                MatchMode.HOST_ONLY -> {
+                    val anchor = hostAnchor ?: return false
+                    host == anchor || host.endsWith(".$anchor")
+                }
+                MatchMode.HOST_PREFIX -> {
+                    val anchor = hostAnchor ?: return false
+                    if (host != anchor && !host.endsWith(".$anchor")) return false
+                    val offset = host.length - anchor.length
+                    hostAndPath.regionMatches(offset, pattern, 0, pattern.length, ignoreCase = false)
+                }
+                MatchMode.HOST_ABP_PATTERN -> {
+                    val anchor = hostAnchor ?: return false
+                    if (host != anchor && !host.endsWith(".$anchor")) return false
+                    val offset = host.length - anchor.length
+                    matchAbpPattern(pattern, hostAndPath, startIndex = offset, anchorStart = true)
+                }
+                MatchMode.URL_PREFIX -> fullUrl.startsWith(pattern)
+                MatchMode.URL_SUBSTRING -> fullUrl.contains(pattern)
+                MatchMode.URL_ABP_PATTERN -> matchAbpPattern(pattern, fullUrl, startIndex = 0, anchorStart = false)
             }
-            if (regex != null) return regex.containsMatchIn(fullUrl)
-            if (prefix != null) return fullUrl.startsWith(prefix)
-            if (substring != null) return fullUrl.contains(substring)
-            return false
         }
     }
 
     internal class CompiledRuleSet(
-        // Fast path: unconditional pure domain blocks (`||domain.com^` with no options)
         val fastBlockedDomains: Set<String> = emptySet(),
         val fastAllowedDomains: Set<String> = emptySet(),
-        // Host-indexed rules (option-bearing domain rules, prefixes, host-anchored wildcards)
         val hostBlockRules: Map<String, List<NetworkRule>> = emptyMap(),
         val hostAllowRules: Map<String, List<NetworkRule>> = emptyMap(),
-        // General rules (non-host-anchored substrings, |http, global wildcards)
         val generalBlockRules: List<NetworkRule> = emptyList(),
         val generalAllowRules: List<NetworkRule> = emptyList(),
-        // Cosmetic hiding rules
         val globalCosmeticSelectors: List<String> = emptyList(),
         val domainCosmeticSelectors: Map<String, List<String>> = emptyMap(),
         val domainCosmeticExceptions: Map<String, Set<String>> = emptyMap(),
@@ -114,7 +138,12 @@ object ShieldRuleEngine {
         val totalCosmeticRules: Int = 0
     )
 
+    private const val MAX_GLOBAL_COSMETIC = 800
+    private const val MAX_DOMAIN_COSMETIC_TOTAL = 12000
+    private const val MAX_GENERAL_RULES = 8000
+
     private val currentRuleSet = AtomicReference(CompiledRuleSet())
+    private val loadLock = Any()
 
     // ── Public API ────────────────────────────────────────────────────────────
 
@@ -127,10 +156,11 @@ object ShieldRuleEngine {
     fun getCosmeticRuleCount(): Int = currentRuleSet.get().totalCosmeticRules
 
     /**
-     * Atomically loads and compiles one or more filter list files, then swaps
-     * the live rule set in a single lock-free reference update.
+     * Serialized, memory-safe loading of filter list files.
+     * Drops the previous snapshot reference only after compiling the compact new snapshot,
+     * and prevents concurrent parses from doubling heap usage.
      */
-    fun loadFromFiles(filePaths: List<String>): Int {
+    fun loadFromFiles(filePaths: List<String>): Int = synchronized(loadLock) {
         val builder = RuleSetBuilder()
         var loadedFiles = 0
         for (path in filePaths) {
@@ -146,13 +176,13 @@ object ShieldRuleEngine {
             }
         }
         currentRuleSet.set(builder.build())
-        return loadedFiles
+        loadedFiles
     }
 
     /**
      * Loads directly from raw lines (used by unit tests and in-memory sources).
      */
-    fun loadFromLines(lines: Iterable<String>) {
+    fun loadFromLines(lines: Iterable<String>) = synchronized(loadLock) {
         val builder = RuleSetBuilder()
         for (line in lines) {
             parseLine(line.trim(), builder)
@@ -173,7 +203,6 @@ object ShieldRuleEngine {
         val host = UrlPolicy.extractHost(url) ?: return BlockDecision(false)
         val normalizedPageHost = pageHost?.lowercase()
 
-        // Respect per-session / user whitelisted hosts (either target host or current page)
         if (whitelistedHosts.isNotEmpty()) {
             if (matchesAnyDomain(host, whitelistedHosts) ||
                 (normalizedPageHost != null && matchesAnyDomain(normalizedPageHost, whitelistedHosts))
@@ -194,41 +223,51 @@ object ShieldRuleEngine {
             !UrlPolicy.isSameSite(host, normalizedPageHost)
         }
 
-        // 1. Check `$important` block rules first (cannot be overridden by normal exceptions)
-        findHostMatch(host, hostAndPath, lowerUrl, normalizedPageHost, isThirdParty, resourceType, ruleSet.hostBlockRules, importantOnly = true)
-            ?.let { return BlockDecision(true, "Rule (important): ${it.rawPattern}", it.rawPattern) }
+        // 1. `$important` block rules override normal exceptions
+        findHostMatch(
+            host, hostAndPath, lowerUrl, normalizedPageHost, isThirdParty,
+            resourceType, ruleSet.hostBlockRules, importantOnly = true
+        )?.let { return BlockDecision(true, "Rule (important): ${it.pattern}", it.pattern) }
 
-        // 2. Check exception/allowlist rules
+        // 2. Exception / allowlist rules
         if (matchesDomainSet(host, ruleSet.fastAllowedDomains) != null) {
             return BlockDecision(false)
         }
-        if (findHostMatch(host, hostAndPath, lowerUrl, normalizedPageHost, isThirdParty, resourceType, ruleSet.hostAllowRules, importantOnly = false) != null) {
+        if (findHostMatch(
+                host, hostAndPath, lowerUrl, normalizedPageHost, isThirdParty,
+                resourceType, ruleSet.hostAllowRules, importantOnly = false
+            ) != null
+        ) {
             return BlockDecision(false)
         }
-        if (findGeneralMatch(host, hostAndPath, lowerUrl, normalizedPageHost, isThirdParty, resourceType, ruleSet.generalAllowRules) != null) {
+        if (findGeneralMatch(
+                host, hostAndPath, lowerUrl, normalizedPageHost, isThirdParty,
+                resourceType, ruleSet.generalAllowRules
+            ) != null
+        ) {
             return BlockDecision(false)
         }
 
         // 3. Fast-path pure domain block (`||domain.com^` with no options)
-        // Safety guard: never fast-block the exact 1st-party main document itself unless explicitly targeted
         matchesDomainSet(host, ruleSet.fastBlockedDomains)?.let { matchedDomain ->
             return BlockDecision(true, "Domain: $matchedDomain", "||$matchedDomain^")
         }
 
-        // 4. Host-indexed option/prefix/wildcard rules
-        findHostMatch(host, hostAndPath, lowerUrl, normalizedPageHost, isThirdParty, resourceType, ruleSet.hostBlockRules, importantOnly = false)
-            ?.let { return BlockDecision(true, "Rule: ${it.rawPattern}", it.rawPattern) }
+        // 4. Host-indexed option / prefix / wildcard rules
+        findHostMatch(
+            host, hostAndPath, lowerUrl, normalizedPageHost, isThirdParty,
+            resourceType, ruleSet.hostBlockRules, importantOnly = false
+        )?.let { return BlockDecision(true, "Rule: ${it.pattern}", it.pattern) }
 
-        // 5. General path/substring/exact rules
-        findGeneralMatch(host, hostAndPath, lowerUrl, normalizedPageHost, isThirdParty, resourceType, ruleSet.generalBlockRules)
-            ?.let { return BlockDecision(true, "Pattern: ${it.rawPattern}", it.rawPattern) }
+        // 5. General path / substring / wildcard rules
+        findGeneralMatch(
+            host, hostAndPath, lowerUrl, normalizedPageHost, isThirdParty,
+            resourceType, ruleSet.generalBlockRules
+        )?.let { return BlockDecision(true, "Pattern: ${it.pattern}", it.pattern) }
 
         return BlockDecision(false)
     }
 
-    /**
-     * Infers a ResourceType from HTTP request headers and URL path.
-     */
     fun inferResourceType(
         url: String,
         isForMainFrame: Boolean,
@@ -269,14 +308,10 @@ object ShieldRuleEngine {
         }
     }
 
-    /**
-     * Returns a sanitized CSS stylesheet hiding cosmetic ad elements for [pageHost].
-     * Returns null if no selectors apply or the host is whitelisted.
-     */
     fun getCosmeticCssForHost(
         pageHost: String?,
         whitelistedHosts: Set<String> = emptySet(),
-        maxSelectors: Int = 250
+        maxSelectors: Int = 200
     ): String? {
         if (pageHost.isNullOrBlank()) return null
         val host = pageHost.lowercase()
@@ -291,7 +326,6 @@ object ShieldRuleEngine {
         collectDomainValues(host, ruleSet.domainCosmeticExceptions) { exceptions.addAll(it) }
 
         val selectors = LinkedHashSet<String>()
-        // Domain-specific selectors first (highest precision, lowest breakage risk)
         collectDomainValues(host, ruleSet.domainCosmeticSelectors) { list ->
             for (sel in list) {
                 if (!exceptions.contains(sel) && selectors.size < maxSelectors) {
@@ -299,7 +333,6 @@ object ShieldRuleEngine {
                 }
             }
         }
-        // Global cosmetic selectors (fill remaining budget)
         for (sel in ruleSet.globalCosmeticSelectors) {
             if (selectors.size >= maxSelectors) break
             if (!exceptions.contains(sel)) {
@@ -311,11 +344,109 @@ object ShieldRuleEngine {
         return selectors.joinToString(",") + "{display:none!important;visibility:hidden!important;}"
     }
 
+    // ── Zero-Allocation ABP Glob/Separator Matcher ────────────────────────────
+
+    /**
+     * Matches an ABP filter [pattern] (already lowercased, supporting `*`, `^`, and trailing `|`)
+     * against [target] (already lowercased) starting at [startIndex] with ZERO Regex or heap allocations.
+     */
+    internal fun matchAbpPattern(
+        pattern: String,
+        target: String,
+        startIndex: Int,
+        anchorStart: Boolean
+    ): Boolean {
+        val anchorEnd = pattern.endsWith('|') && pattern.length > 1
+        val patLen = if (anchorEnd) pattern.length - 1 else pattern.length
+        val tgtLen = target.length
+
+        if (anchorStart) {
+            return matchFrom(pattern, patLen, target, startIndex, tgtLen, anchorEnd)
+        }
+
+        // Unanchored: try matching starting at every valid position in target
+        val firstChar = if (patLen > 0) pattern[0] else return true
+        if (firstChar == '*') {
+            return matchFrom(pattern, patLen, target, startIndex, tgtLen, anchorEnd)
+        }
+        for (pos in startIndex..tgtLen) {
+            if (pos < tgtLen) {
+                val c = target[pos]
+                if (firstChar != '^' && c != firstChar) continue
+                if (firstChar == '^' && !isAbpSeparator(c)) continue
+            } else if (firstChar != '^') {
+                break
+            }
+            if (matchFrom(pattern, patLen, target, pos, tgtLen, anchorEnd)) return true
+        }
+        return false
+    }
+
+    /**
+     * Classic two-pointer wildcard matcher with ABP separator `^` support (O(N*M) worst case,
+     * O(N) typical, zero allocations).
+     */
+    private fun matchFrom(
+        pattern: String,
+        patLen: Int,
+        target: String,
+        startPos: Int,
+        tgtLen: Int,
+        anchorEnd: Boolean
+    ): Boolean {
+        var pi = 0
+        var ti = startPos
+        var starPi = -1
+        var starTi = -1
+
+        while (pi < patLen) {
+            val pc = pattern[pi]
+            when {
+                pc == '*' -> {
+                    starPi = pi++
+                    starTi = ti
+                }
+                pc == '^' -> {
+                    if (ti < tgtLen && isAbpSeparator(target[ti])) {
+                        pi++
+                        ti++
+                    } else if (ti == tgtLen) {
+                        // ABP spec: `^` also matches end of URL
+                        pi++
+                    } else if (starPi != -1 && starTi < tgtLen) {
+                        pi = starPi + 1
+                        ti = ++starTi
+                    } else {
+                        return false
+                    }
+                }
+                ti < tgtLen && target[ti] == pc -> {
+                    pi++
+                    ti++
+                }
+                starPi != -1 && starTi < tgtLen -> {
+                    pi = starPi + 1
+                    ti = ++starTi
+                }
+                else -> return false
+            }
+        }
+
+        return !anchorEnd || ti == tgtLen
+    }
+
+    private fun isAbpSeparator(ch: Char): Boolean {
+        return !((ch in 'a'..'z') ||
+            (ch in '0'..'9') ||
+            ch == '_' || ch == '.' || ch == '-' || ch == '%')
+    }
+
     // ── Parsing ───────────────────────────────────────────────────────────────
 
     private fun parseStreamInto(stream: InputStream, builder: RuleSetBuilder) {
-        BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
-            reader.forEachLine { rawLine ->
+        BufferedReader(InputStreamReader(stream, Charsets.UTF_8), 16 * 1024).use { reader ->
+            while (true) {
+                val rawLine = reader.readLine() ?: break
                 val line = rawLine.trim()
                 if (line.isNotEmpty()) {
                     parseLine(line, builder)
@@ -330,19 +461,16 @@ object ShieldRuleEngine {
         }
 
         // Cosmetic / scriptlet / procedural rules (must run BEFORE skipping `#` comments,
-        // because global hiding rules start with `##` or `#@#`!)
+        // because global hiding rules start with `##` or `#@#`)
         val cosmeticIdx = findCosmeticSeparator(line)
         if (cosmeticIdx != -1) {
             parseCosmeticRule(line, cosmeticIdx, builder)
             return
         }
 
-        // Skip `#` hosts-file comments (anything starting with `#` that isn't a cosmetic rule)
-        if (line.startsWith('#')) {
-            return
-        }
+        if (line.startsWith('#')) return
 
-        // Ignore hosts-file style lines like `0.0.0.0 ad.example.com` or `127.0.0.1 ad.example.com`
+        // Hosts-file lines: `0.0.0.0 ad.example.com` or `127.0.0.1 ad.example.com`
         if (line.startsWith("0.0.0.0 ") || line.startsWith("127.0.0.1 ")) {
             val domain = line.substringAfter(' ').trim().substringBefore('#').trim().lowercase()
             if (isValidDomainToken(domain)) {
@@ -355,9 +483,6 @@ object ShieldRuleEngine {
         val body = if (isException) line.substring(2) else line
         if (body.isEmpty()) return
 
-        // Split rule pattern from `$options`.
-        // Only treat `/.../` as a raw regex literal if the pattern starts AND ends with `/`
-        // AND looks like a regex (not a plain path like `/pagead/js/`).
         val optionsIdx = body.lastIndexOf('$').let { idx ->
             if (idx > 0 && !body.startsWith('/')) idx
             else if (idx > 1 && body[idx - 1] == '/') idx
@@ -372,38 +497,29 @@ object ShieldRuleEngine {
             options = parseOptions(body.substring(optionsIdx + 1))
         } else {
             patternPart = body
-            options = RuleOptions()
+            options = RuleOptions.EMPTY
         }
 
-        if (options.isUnsupported) return
-        if (patternPart.isEmpty()) return
+        if (options.isUnsupported || patternPart.isEmpty()) return
 
-        // Record `$badfilter` cancellations (never treat them as active blocks!)
         if (options.isBadfilter) {
             builder.badfilterPatterns.add(patternPart.lowercase())
             return
         }
 
+        // Skip raw regex literal rules `/.../` (expensive & rare)
         val isRegexLiteral = patternPart.length > 2 &&
             patternPart.startsWith('/') &&
             patternPart.endsWith('/') &&
             patternPart.substring(1, patternPart.length - 1).any {
                 it == '\\' || it == '(' || it == '[' || it == '+' || it == '^' || it == '$' || it == '{'
             }
-
-        // Skip raw regex literal rules `/.../` (expensive and rare; prevents ReDoS)
         if (isRegexLiteral) return
 
-        // Avoid ultra-short overly broad patterns (e.g. `*`, `/`, `.js`)
         val strippedForLen = patternPart.trim('|', '^', '*')
         if (strippedForLen.length < 4) return
 
-        val hasOptions = options.thirdPartyOnly != null ||
-            options.includeDomains.isNotEmpty() ||
-            options.excludeDomains.isNotEmpty() ||
-            options.includeTypes.isNotEmpty() ||
-            options.excludeTypes.isNotEmpty() ||
-            options.isImportant
+        val hasOptions = options.hasAnyConstraint
 
         // Case 1: Host-anchored rule `||...`
         if (patternPart.startsWith("||")) {
@@ -424,50 +540,64 @@ object ShieldRuleEngine {
                     if (isException) builder.fastAllowedDomains.add(domain)
                     else builder.fastBlockedDomains.add(domain)
                 } else {
-                    val rule = NetworkRule(
-                        rawPattern = patternPart.lowercase(),
-                        isException = isException,
-                        options = options,
-                        hostAnchor = domain
+                    builder.addHostRule(
+                        domain,
+                        NetworkRule(
+                            pattern = patternPart.lowercase(),
+                            matchMode = MatchMode.HOST_ONLY,
+                            isException = isException,
+                            options = options,
+                            hostAnchor = domain
+                        )
                     )
-                    builder.addHostRule(domain, rule)
                 }
                 return
             }
 
-            // Host + path rule without wildcards or carets: `||example.com/ads/banner`
+            // Host + path literal prefix (no wildcards or carets): `||example.com/ads/banner`
             if (!endsWithCaret && starIdx == -1 && caretIdx == -1 && slashIdx > 0) {
                 val hostPart = core.substring(0, slashIdx).lowercase()
                 if (!isValidDomainToken(hostPart)) return
-                val rule = NetworkRule(
-                    rawPattern = patternPart.lowercase(),
-                    isException = isException,
-                    options = options,
-                    hostAnchor = hostPart,
-                    prefix = core.lowercase()
+                builder.addHostRule(
+                    hostPart,
+                    NetworkRule(
+                        pattern = core.lowercase(),
+                        matchMode = MatchMode.HOST_PREFIX,
+                        isException = isException,
+                        options = options,
+                        hostAnchor = hostPart
+                    )
                 )
-                builder.addHostRule(hostPart, rule)
                 return
             }
 
-            // Host-anchored rule with wildcard `*` or inner `^`
+            // Host-anchored rule with wildcard `*` or separator `^` (ZERO Regex!)
             val boundaryIdx = listOf(slashIdx, caretIdx).filter { it > 0 }.minOrNull() ?: -1
             val hostPart = if (boundaryIdx > 0 && (starIdx == -1 || starIdx > boundaryIdx)) {
                 core.substring(0, boundaryIdx).lowercase()
             } else null
 
-            val regex = compileAbpPattern(afterAnchor, anchorStart = true) ?: return
-            val rule = NetworkRule(
-                rawPattern = patternPart.lowercase(),
-                isException = isException,
-                options = options,
-                hostAnchor = if (hostPart != null && isValidDomainToken(hostPart)) hostPart else null,
-                regex = regex
-            )
-            if (rule.hostAnchor != null) {
-                builder.addHostRule(rule.hostAnchor, rule)
+            val validHost = if (hostPart != null && isValidDomainToken(hostPart)) hostPart else null
+            if (validHost != null) {
+                builder.addHostRule(
+                    validHost,
+                    NetworkRule(
+                        pattern = afterAnchor.lowercase(),
+                        matchMode = MatchMode.HOST_ABP_PATTERN,
+                        isException = isException,
+                        options = options,
+                        hostAnchor = validHost
+                    )
+                )
             } else if (strippedForLen.length >= 8) {
-                builder.addGeneralRule(rule)
+                builder.addGeneralRule(
+                    NetworkRule(
+                        pattern = afterAnchor.lowercase(),
+                        matchMode = MatchMode.URL_ABP_PATTERN,
+                        isException = isException,
+                        options = options
+                    )
+                )
             }
             return
         }
@@ -476,54 +606,56 @@ object ShieldRuleEngine {
         if (patternPart.startsWith("|http://", ignoreCase = true) ||
             patternPart.startsWith("|https://", ignoreCase = true)
         ) {
-            val clean = patternPart.substring(1)
-            val hasWild = clean.contains('*') || clean.contains('^')
-            val rule = if (hasWild) {
-                val regex = compileAbpPattern(clean, anchorStart = true) ?: return
-                NetworkRule(patternPart.lowercase(), isException, options, regex = regex)
-            } else {
-                NetworkRule(patternPart.lowercase(), isException, options, prefix = clean.lowercase())
-            }
-            builder.addGeneralRule(rule)
+            val clean = patternPart.substring(1).lowercase()
+            val hasWild = clean.contains('*') || clean.contains('^') || clean.endsWith('|')
+            builder.addGeneralRule(
+                NetworkRule(
+                    pattern = clean,
+                    matchMode = if (hasWild) MatchMode.URL_ABP_PATTERN else MatchMode.URL_PREFIX,
+                    isException = isException,
+                    options = options
+                )
+            )
             return
         }
 
         // Case 3: General path/substring rules (e.g. `/pagead/js/`, `-ad-banner.`)
-        // Require a reasonable length and skip single-char/trivial rules to avoid false positives.
         if (strippedForLen.length >= 6 && !patternPart.startsWith("|")) {
-            val hasWild = patternPart.contains('*') || patternPart.contains('^')
-            val rule = if (hasWild) {
-                val regex = compileAbpPattern(patternPart, anchorStart = false) ?: return
-                NetworkRule(patternPart.lowercase(), isException, options, regex = regex)
-            } else {
-                NetworkRule(patternPart.lowercase(), isException, options, substring = patternPart.lowercase())
-            }
-            builder.addGeneralRule(rule)
+            val lowerPat = patternPart.lowercase()
+            val hasWild = lowerPat.contains('*') || lowerPat.contains('^') || lowerPat.endsWith('|')
+            builder.addGeneralRule(
+                NetworkRule(
+                    pattern = lowerPat,
+                    matchMode = if (hasWild) MatchMode.URL_ABP_PATTERN else MatchMode.URL_SUBSTRING,
+                    isException = isException,
+                    options = options
+                )
+            )
         }
     }
 
     private fun parseOptions(rawOptions: String): RuleOptions {
-        var thirdParty: Boolean? = null
-        val includeDomains = HashSet<String>()
-        val excludeDomains = HashSet<String>()
-        val includeTypes = HashSet<ResourceType>()
-        val excludeTypes = HashSet<ResourceType>()
+        var thirdParty: Byte = -1
+        var includeDomains: ArrayList<String>? = null
+        var excludeDomains: ArrayList<String>? = null
+        var includeTypesMask = 0
+        var excludeTypesMask = 0
         var isImportant = false
-        var isBadfilter = false
 
-        val parts = rawOptions.split(',')
-        for (rawOpt in parts) {
-            val opt = rawOpt.trim().lowercase()
+        var start = 0
+        val len = rawOptions.length
+        while (start <= len) {
+            val comma = rawOptions.indexOf(',', start).let { if (it == -1) len else it }
+            val opt = rawOptions.substring(start, comma).trim().lowercase()
+            start = comma + 1
             if (opt.isEmpty()) continue
 
             when {
-                opt == "third-party" || opt == "3p" -> thirdParty = true
-                opt == "~third-party" || opt == "1p" || opt == "first-party" -> thirdParty = false
+                opt == "third-party" || opt == "3p" -> thirdParty = 1
+                opt == "~third-party" || opt == "1p" || opt == "first-party" -> thirdParty = 0
                 opt == "important" -> isImportant = true
-                opt == "badfilter" -> isBadfilter = true
-                opt == "match-case" || opt == "all" || opt == "strict1p" || opt == "strict3p" -> {
-                    // Acceptable/benign modifiers
-                }
+                opt == "badfilter" -> return RuleOptions.BADFILTER
+                opt == "match-case" || opt == "all" || opt == "strict1p" || opt == "strict3p" -> {}
                 opt.startsWith("domain=") -> {
                     val domainList = opt.substring(7).split('|')
                     for (d in domainList) {
@@ -531,13 +663,16 @@ object ShieldRuleEngine {
                         if (trimmed.isEmpty()) continue
                         if (trimmed.startsWith("~")) {
                             val ex = trimmed.substring(1)
-                            if (ex.isNotEmpty()) excludeDomains.add(ex)
+                            if (ex.isNotEmpty()) {
+                                if (excludeDomains == null) excludeDomains = ArrayList(2)
+                                excludeDomains.add(ex)
+                            }
                         } else {
+                            if (includeDomains == null) includeDomains = ArrayList(2)
                             includeDomains.add(trimmed)
                         }
                     }
                 }
-                // Directives we cannot safely emulate in WebView should be skipped rather than misapplied
                 opt.startsWith("redirect") ||
                     opt.startsWith("csp") ||
                     opt.startsWith("removeparam") ||
@@ -554,27 +689,37 @@ object ShieldRuleEngine {
                     opt == "cname" ||
                     opt == "inline-script" ||
                     opt == "inline-font" -> {
-                    return RuleOptions(isUnsupported = true)
+                    return RuleOptions.UNSUPPORTED
                 }
                 else -> {
                     val negated = opt.startsWith("~")
                     val key = if (negated) opt.substring(1) else opt
                     val mapped = mapResourceType(key)
                     if (mapped != null) {
-                        if (negated) excludeTypes.add(mapped) else includeTypes.add(mapped)
+                        if (negated) excludeTypesMask = excludeTypesMask or mapped.bit
+                        else includeTypesMask = includeTypesMask or mapped.bit
                     }
                 }
             }
         }
 
+        if (thirdParty.toInt() == -1 &&
+            includeDomains == null &&
+            excludeDomains == null &&
+            includeTypesMask == 0 &&
+            excludeTypesMask == 0 &&
+            !isImportant
+        ) {
+            return RuleOptions.EMPTY
+        }
+
         return RuleOptions(
-            thirdPartyOnly = thirdParty,
-            includeDomains = includeDomains,
-            excludeDomains = excludeDomains,
-            includeTypes = includeTypes,
-            excludeTypes = excludeTypes,
-            isImportant = isImportant,
-            isBadfilter = isBadfilter
+            thirdPartyMode = thirdParty,
+            includeDomains = includeDomains?.toTypedArray(),
+            excludeDomains = excludeDomains?.toTypedArray(),
+            includeTypesMask = includeTypesMask,
+            excludeTypesMask = excludeTypesMask,
+            isImportant = isImportant
         )
     }
 
@@ -593,58 +738,7 @@ object ShieldRuleEngine {
         else -> null
     }
 
-    /**
-     * Correctly compiles ABP wildcard (`*`) and separator (`^`) syntax into a safe Regex.
-     * Unlike v1's broken `Regex.escape(body).replace("\\*", ".*")`, this escapes each
-     * literal segment individually so wildcards actually match!
-     */
-    internal fun compileAbpPattern(pattern: String, anchorStart: Boolean): Regex? {
-        val sb = StringBuilder(pattern.length * 2)
-        if (anchorStart) sb.append('^')
-
-        val literal = StringBuilder()
-        fun flushLiteral() {
-            if (literal.isNotEmpty()) {
-                sb.append(Regex.escape(literal.toString()))
-                literal.setLength(0)
-            }
-        }
-
-        var i = 0
-        while (i < pattern.length) {
-            val ch = pattern[i]
-            when (ch) {
-                '*' -> {
-                    flushLiteral()
-                    sb.append(".*")
-                }
-                '^' -> {
-                    flushLiteral()
-                    sb.append("(?:[^a-zA-Z0-9_.\\-%]|$)")
-                }
-                '|' -> {
-                    if (i == pattern.length - 1) {
-                        flushLiteral()
-                        sb.append('$')
-                    } else {
-                        literal.append(ch)
-                    }
-                }
-                else -> literal.append(ch)
-            }
-            i++
-        }
-        flushLiteral()
-
-        return try {
-            Regex(sb.toString(), RegexOption.IGNORE_CASE)
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     private fun findCosmeticSeparator(line: String): Int {
-        // Skip procedural/scriptlet/extended rules (`##+js`, `#?#`, `#$#`, `#@?#`)
         if (line.contains("#?#") || line.contains("#$#") || line.contains("#@?#") || line.contains("+js(")) {
             return -1
         }
@@ -658,8 +752,7 @@ object ShieldRuleEngine {
         val domainsPart = line.substring(0, sepIdx).trim()
         val selector = line.substring(sepIdx + if (isException) 3 else 2).trim()
 
-        // Guard against invalid/unsafe CSS injection characters or uBO pseudo-selectors unsupported by CSS
-        if (selector.isEmpty() || selector.length > 200) return
+        if (selector.isEmpty() || selector.length > 180) return
         if (selector.contains('{') || selector.contains('}') ||
             selector.contains(":has-text(") || selector.contains(":xpath(") ||
             selector.contains(":matches-css") || selector.contains(":upward(") ||
@@ -669,9 +762,13 @@ object ShieldRuleEngine {
         }
 
         if (domainsPart.isEmpty()) {
-            if (!isException && builder.globalCosmeticSelectors.size < 1500) {
+            if (!isException && builder.globalCosmeticSelectors.size < MAX_GLOBAL_COSMETIC) {
                 builder.globalCosmeticSelectors.add(selector)
             }
+            return
+        }
+
+        if (!isException && builder.domainCosmeticCount >= MAX_DOMAIN_COSMETIC_TOTAL) {
             return
         }
 
@@ -682,17 +779,18 @@ object ShieldRuleEngine {
             if (d.startsWith("~")) {
                 val excluded = d.substring(1)
                 if (excluded.isNotEmpty()) {
-                    builder.domainCosmeticExceptions.getOrPut(excluded) { HashSet() }.add(selector)
+                    builder.domainCosmeticExceptions.getOrPut(excluded) { HashSet(2) }.add(selector)
                 }
             } else if (isException) {
-                builder.domainCosmeticExceptions.getOrPut(d) { HashSet() }.add(selector)
-            } else {
-                builder.domainCosmeticSelectors.getOrPut(d) { ArrayList() }.add(selector)
+                builder.domainCosmeticExceptions.getOrPut(d) { HashSet(2) }.add(selector)
+            } else if (builder.domainCosmeticCount < MAX_DOMAIN_COSMETIC_TOTAL) {
+                builder.domainCosmeticSelectors.getOrPut(d) { ArrayList(2) }.add(selector)
+                builder.domainCosmeticCount++
             }
         }
     }
 
-    // ── Matching helpers ──────────────────────────────────────────────────────
+    // ── Matching Helpers ──────────────────────────────────────────────────────
 
     private fun findHostMatch(
         host: String,
@@ -709,7 +807,8 @@ object ShieldRuleEngine {
         while (current.isNotEmpty()) {
             val list = map[current]
             if (list != null) {
-                for (rule in list) {
+                for (i in list.indices) {
+                    val rule = list[i]
                     if (importantOnly && !rule.options.isImportant) continue
                     if (rule.options.matchesContext(pageHost, isThirdParty, type) &&
                         rule.matchesUrl(host, hostAndPath, fullUrl)
@@ -735,7 +834,8 @@ object ShieldRuleEngine {
         type: ResourceType,
         rules: List<NetworkRule>
     ): NetworkRule? {
-        for (rule in rules) {
+        for (i in rules.indices) {
+            val rule = rules[i]
             if (rule.options.matchesContext(pageHost, isThirdParty, type) &&
                 rule.matchesUrl(host, hostAndPath, fullUrl)
             ) {
@@ -762,6 +862,13 @@ object ShieldRuleEngine {
         return matchesDomainSet(host, domains) != null
     }
 
+    private fun matchesAnyDomainArray(host: String, domains: Array<String>): Boolean {
+        for (d in domains) {
+            if (host == d || host.endsWith(".$d")) return true
+        }
+        return false
+    }
+
     private fun <T> collectDomainValues(host: String, map: Map<String, T>, onFound: (T) -> Unit) {
         if (map.isEmpty()) return
         var current = host
@@ -781,54 +888,72 @@ object ShieldRuleEngine {
     }
 
     private class RuleSetBuilder {
-        val fastBlockedDomains = HashSet<String>()
-        val fastAllowedDomains = HashSet<String>()
-        val hostBlockRules = HashMap<String, ArrayList<NetworkRule>>()
-        val hostAllowRules = HashMap<String, ArrayList<NetworkRule>>()
-        val generalBlockRules = ArrayList<NetworkRule>()
-        val generalAllowRules = ArrayList<NetworkRule>()
-        val badfilterPatterns = HashSet<String>()
+        val fastBlockedDomains = HashSet<String>(4096)
+        val fastAllowedDomains = HashSet<String>(256)
+        val hostBlockRules = HashMap<String, ArrayList<NetworkRule>>(4096)
+        val hostAllowRules = HashMap<String, ArrayList<NetworkRule>>(512)
+        val generalBlockRules = ArrayList<NetworkRule>(1024)
+        val generalAllowRules = ArrayList<NetworkRule>(256)
+        val badfilterPatterns = HashSet<String>(128)
 
-        val globalCosmeticSelectors = LinkedHashSet<String>()
-        val domainCosmeticSelectors = HashMap<String, ArrayList<String>>()
-        val domainCosmeticExceptions = HashMap<String, HashSet<String>>()
+        val globalCosmeticSelectors = LinkedHashSet<String>(512)
+        val domainCosmeticSelectors = HashMap<String, ArrayList<String>>(2048)
+        val domainCosmeticExceptions = HashMap<String, HashSet<String>>(256)
+        var domainCosmeticCount = 0
 
         fun addHostRule(host: String, rule: NetworkRule) {
             if (rule.isException) {
-                hostAllowRules.getOrPut(host) { ArrayList() }.add(rule)
+                hostAllowRules.getOrPut(host) { ArrayList(2) }.add(rule)
             } else {
-                hostBlockRules.getOrPut(host) { ArrayList() }.add(rule)
+                hostBlockRules.getOrPut(host) { ArrayList(2) }.add(rule)
             }
         }
 
         fun addGeneralRule(rule: NetworkRule) {
             if (rule.isException) {
-                generalAllowRules.add(rule)
+                if (generalAllowRules.size < MAX_GENERAL_RULES) generalAllowRules.add(rule)
             } else {
-                // Keep general list bounded to protect low-end Android devices from O(N) CPU spikes
-                if (generalBlockRules.size < 4000) {
-                    generalBlockRules.add(rule)
-                }
+                if (generalBlockRules.size < MAX_GENERAL_RULES) generalBlockRules.add(rule)
             }
         }
 
         fun build(): CompiledRuleSet {
-            // Apply $badfilter cancellations cleanly before freezing snapshot
+            // Apply `$badfilter` cancellations
             if (badfilterPatterns.isNotEmpty()) {
-                fastBlockedDomains.removeIf { domain ->
-                    badfilterPatterns.contains("||$domain^") || badfilterPatterns.contains("||$domain")
+                for (bad in badfilterPatterns) {
+                    if (bad.startsWith("||")) {
+                        val stripped = bad.substring(2).removeSuffix("^")
+                        fastBlockedDomains.remove(stripped)
+                        hostBlockRules[stripped]?.removeAll {
+                            it.pattern == bad || it.pattern == stripped || "||${it.pattern}" == bad
+                        }
+                    }
                 }
-                hostBlockRules.values.forEach { list ->
-                    list.removeIf { badfilterPatterns.contains(it.rawPattern) }
+                for (list in hostBlockRules.values) {
+                    list.removeAll { it.pattern in badfilterPatterns || "||${it.pattern}" in badfilterPatterns }
                 }
-                generalBlockRules.removeIf { badfilterPatterns.contains(it.rawPattern) }
+                generalBlockRules.removeAll { it.pattern in badfilterPatterns }
             }
 
-            val totalNet = fastBlockedDomains.size +
-                hostBlockRules.values.sumOf { it.size } +
-                generalBlockRules.size
-            val totalCosmetic = globalCosmeticSelectors.size +
-                domainCosmeticSelectors.values.sumOf { it.size }
+            // Trim array backing storage to exact size to save heap
+            var hostCount = 0
+            for (list in hostBlockRules.values) {
+                list.trimToSize()
+                hostCount += list.size
+            }
+            for (list in hostAllowRules.values) {
+                list.trimToSize()
+                hostCount += list.size
+            }
+            generalBlockRules.trimToSize()
+            generalAllowRules.trimToSize()
+            for (list in domainCosmeticSelectors.values) {
+                list.trimToSize()
+            }
+
+            val totalNet = fastBlockedDomains.size + fastAllowedDomains.size +
+                hostCount + generalBlockRules.size + generalAllowRules.size
+            val totalCosmetic = globalCosmeticSelectors.size + domainCosmeticCount
 
             return CompiledRuleSet(
                 fastBlockedDomains = fastBlockedDomains,

@@ -217,21 +217,17 @@ class _EditWebsiteScreenState extends ConsumerState<EditWebsiteScreen> {
             TextField(
               controller: _displayNameCtrl,
               decoration: const InputDecoration(
-                labelText: 'Display Name',
-                helperText: 'Shown in the session toolbar and app settings.',
+                labelText: 'App Name',
                 border: OutlineInputBorder(),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
 
             TextField(
               controller: _shortNameCtrl,
               maxLength: 20,
               decoration: const InputDecoration(
-                labelText: 'Short Card Label (optional)',
-                hintText: 'e.g. Docs',
-                helperText:
-                    'Optional compact label for home grid cards and shortcuts.',
+                labelText: 'Short Label (optional)',
                 border: OutlineInputBorder(),
               ),
             ),

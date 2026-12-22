@@ -46,6 +46,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private val backgroundExecutor: ExecutorService = Executors.newCachedThreadPool()
+    private val shieldExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
     private var systemChannel: MethodChannel? = null
     private var shortcutChannel: MethodChannel? = null
@@ -107,6 +108,7 @@ class MainActivity : FlutterFragmentActivity() {
         pendingFilePathCallback = null
         pendingPermissionCallback = null
         backgroundExecutor.shutdown()
+        shieldExecutor.shutdown()
         super.onDestroy()
     }
 
@@ -358,7 +360,7 @@ class MainActivity : FlutterFragmentActivity() {
                 "loadFilterLists" -> {
                     @Suppress("UNCHECKED_CAST")
                     val paths = call.argument<List<String>>("filePaths") ?: emptyList()
-                    runOnBackground {
+                    shieldExecutor.execute {
                         val loaded = ShieldRuleEngine.loadFromFiles(paths)
                         runOnUiThread {
                             result.success(

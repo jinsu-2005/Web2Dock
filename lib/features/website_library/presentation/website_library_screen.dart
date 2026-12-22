@@ -15,7 +15,7 @@ import 'widgets/category_manager_sheet.dart';
 import 'widgets/library_cards.dart';
 
 /// Main home hub of Web2Dock: My Apps, folders, categories, unified search,
-/// and the verified Website Catalog with on-demand health checking.
+/// and the verified Website Catalog with on-demand health checks.
 class WebsiteLibraryScreen extends ConsumerStatefulWidget {
   const WebsiteLibraryScreen({super.key});
 
@@ -26,7 +26,6 @@ class WebsiteLibraryScreen extends ConsumerStatefulWidget {
 
 class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
   final _searchCtrl = TextEditingController();
-  bool _searchActive = false;
   bool _isListMode = false;
   String _searchQuery = '';
   String _selectedCategoryId = ''; // '' means All
@@ -67,7 +66,7 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
             autofocus: true,
             decoration: const InputDecoration(
               labelText: 'Folder Name',
-              hintText: 'e.g. Media or Work',
+              hintText: 'e.g. Media',
               border: OutlineInputBorder(),
             ),
           ),
@@ -103,9 +102,7 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Delete "${folder.name}"?'),
-        content: const Text(
-          'Apps inside this folder will be moved back to your main library.',
-        ),
+        content: const Text('Apps inside stay installed in My Apps.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -143,7 +140,7 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
     if (showFeedback && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Added "${app.effectiveDisplayName}" to My Apps.'),
+          content: Text('Added ${app.effectiveDisplayName}.'),
           action: SnackBarAction(
             label: 'Open',
             onPressed: () => context.push('/session/${app.id}'),
@@ -169,19 +166,13 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
           .markShortcutInstalled(app.id);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Added "${app.effectiveDisplayName}" and requested home screen shortcut.',
-            ),
-          ),
+          SnackBar(content: Text('Pinned ${app.effectiveDisplayName}.')),
         );
       }
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            'Added "${app.effectiveDisplayName}", but shortcut pinning returned: $status.',
-          ),
+          content: Text('Added ${app.effectiveDisplayName} (pin: $status).'),
         ),
       );
     }
@@ -229,365 +220,429 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
     final favorites = libState.favorites;
     final folders = libState.sortedFolders;
 
+    // Avoid duplicating the same 1-3 apps right above My Apps
+    final showQuickStrip =
+        !isFiltering &&
+        (favorites.isNotEmpty || (recents.isNotEmpty && libState.apps.length >= 4));
+
     return Scaffold(
-      appBar: AppBar(
-        title: _searchActive
-            ? TextField(
-                controller: _searchCtrl,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  hintText: 'Search installed apps & catalog…',
-                  border: InputBorder.none,
-                ),
-                onChanged: (v) => setState(() => _searchQuery = v),
-              )
-            : Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: Image.asset(
-                      'AppIcon.png',
-                      width: 28,
-                      height: 28,
-                      errorBuilder: (_, _, _) => Icon(
-                        Icons.dock_rounded,
-                        color: scheme.primary,
+      body: SafeArea(
+        child: CustomScrollView(
+          slivers: [
+            // ── Clean Brand Header (+ Add pill, no overlapping FAB) ──────────
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(11),
+                      child: Image.asset(
+                        'AppIcon.png',
+                        width: 40,
+                        height: 40,
+                        errorBuilder: (_, _, _) => Icon(
+                          Icons.dock_rounded,
+                          size: 32,
+                          color: scheme.primary,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  const Text(
-                    'Web2Dock',
-                    style: TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                ],
-              ),
-        actions: [
-          IconButton(
-            tooltip: _searchActive ? 'Close search' : 'Search',
-            icon: Icon(
-              _searchActive ? Icons.close_rounded : Icons.search_rounded,
-            ),
-            onPressed: () {
-              setState(() {
-                _searchActive = !_searchActive;
-                if (!_searchActive) {
-                  _searchCtrl.clear();
-                  _searchQuery = '';
-                }
-              });
-            },
-          ),
-          IconButton(
-            tooltip: _isListMode ? 'Grid view' : 'List view',
-            icon: Icon(
-              _isListMode
-                  ? Icons.grid_view_rounded
-                  : Icons.view_list_rounded,
-            ),
-            onPressed: () => setState(() => _isListMode = !_isListMode),
-          ),
-          IconButton(
-            tooltip: 'New folder',
-            icon: const Icon(Icons.create_new_folder_outlined),
-            onPressed: () => _showFolderDialog(),
-          ),
-          IconButton(
-            tooltip: 'Settings',
-            icon: const Icon(Icons.settings_outlined),
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => const AdvancedSettingsScreen(),
-                ),
-              );
-            },
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => context.push('/add'),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Add Website'),
-      ),
-      body: CustomScrollView(
-        slivers: [
-          // ── Category Filter Chips ──────────────────────────────────────────
-          SliverToBoxAdapter(
-            child: SizedBox(
-              height: 52,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.fromLTRB(16, 6, 4, 6),
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: FilterChip(
-                            label: const Text('All'),
-                            selected: _selectedCategoryId.isEmpty,
-                            onSelected: (_) =>
-                                setState(() => _selectedCategoryId = ''),
-                          ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Text(
+                        'Web2Dock',
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.3,
                         ),
-                        for (final cat in libState.sortedCategories)
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Settings',
+                      icon: const Icon(Icons.tune_rounded),
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const AdvancedSettingsScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(width: 4),
+                    FilledButton.icon(
+                      onPressed: () => context.push('/add'),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text(
+                        'Add',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            // ── Always-Visible Compact Search Bar ────────────────────────────
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: TextField(
+                  controller: _searchCtrl,
+                  onChanged: (v) => setState(() => _searchQuery = v),
+                  decoration: InputDecoration(
+                    hintText: 'Search apps & catalog…',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            tooltip: 'Clear search',
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: scheme.surfaceContainerHigh,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+            // ── Clean Text Category Chips + Pinned Manage Button ─────────────
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: 46,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+                        children: [
                           Padding(
                             padding: const EdgeInsets.only(right: 8),
                             child: FilterChip(
-                              label: Text('${cat.emoji} ${cat.name}'),
-                              selected: _selectedCategoryId == cat.id,
-                              onSelected: (_) => setState(() {
-                                _selectedCategoryId =
-                                    _selectedCategoryId == cat.id ? '' : cat.id;
-                              }),
+                              showCheckmark: false,
+                              label: const Text(
+                                'All',
+                                style: TextStyle(fontWeight: FontWeight.w600),
+                              ),
+                              selected: _selectedCategoryId.isEmpty,
+                              onSelected: (_) =>
+                                  setState(() => _selectedCategoryId = ''),
                             ),
                           ),
-                      ],
+                          for (final cat in libState.sortedCategories)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: FilterChip(
+                                showCheckmark: false,
+                                label: Text(
+                                  cat.name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                selected: _selectedCategoryId == cat.id,
+                                onSelected: (_) => setState(() {
+                                  _selectedCategoryId =
+                                      _selectedCategoryId == cat.id
+                                          ? ''
+                                          : cat.id;
+                                }),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: IconButton.filledTonal(
-                      tooltip: 'Manage categories',
-                      icon: const Icon(Icons.tune_rounded, size: 18),
-                      onPressed: _openCategoryManager,
+                    Container(
+                      padding: const EdgeInsets.only(left: 4, right: 12),
+                      child: IconButton.filledTonal(
+                        tooltip: 'Manage categories',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.edit_note_rounded, size: 20),
+                        onPressed: _openCategoryManager,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
 
-          // ── Quick Launch Strip (Favorites / Recently Used) ────────────────
-          if (!isFiltering && (favorites.isNotEmpty || recents.isNotEmpty)) ...[
-            SliverToBoxAdapter(
-              child: _SectionHeader(
-                title: favorites.isNotEmpty ? 'Favorites' : 'Recently Used',
+            // ── Favorites / Recently Used (only when helpful) ────────────────
+            if (showQuickStrip) ...[
+              SliverToBoxAdapter(
+                child: _SectionHeader(
+                  title: favorites.isNotEmpty ? 'Favorites' : 'Recent',
+                ),
               ),
-            ),
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height: 86,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: (favorites.isNotEmpty ? favorites : recents).length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 10),
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: 84,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    itemCount:
+                        (favorites.isNotEmpty ? favorites : recents).length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 10),
+                    itemBuilder: (ctx, i) {
+                      final app =
+                          (favorites.isNotEmpty ? favorites : recents)[i];
+                      return _QuickLaunchTile(
+                        app: app,
+                        onTap: () => context.push('/session/${app.id}'),
+                        onLongPress: () => _openAppMenu(app),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
+
+            // ── Folders ──────────────────────────────────────────────────────
+            if (!isFiltering && folders.isNotEmpty) ...[
+              const SliverToBoxAdapter(child: _SectionHeader(title: 'Folders')),
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: SliverList.separated(
+                  itemCount: folders.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (ctx, i) {
-                    final app =
-                        (favorites.isNotEmpty ? favorites : recents)[i];
-                    return _QuickLaunchTile(
-                      app: app,
-                      onTap: () => context.push('/session/${app.id}'),
-                      onLongPress: () => _openAppMenu(app),
+                    final folder = folders[i];
+                    final appsInFolder = libState.appsInFolder(folder.id);
+                    return _FolderTile(
+                      folder: folder,
+                      apps: appsInFolder,
+                      onToggleExpand: () => ref
+                          .read(webAppNotifierProvider.notifier)
+                          .toggleFolderExpanded(folder.id),
+                      onRename: () => _showFolderDialog(existing: folder),
+                      onDelete: () => _confirmDeleteFolder(folder),
+                      onLaunchApp: (app) => context.push('/session/${app.id}'),
+                      onAppMenu: _openAppMenu,
                     );
                   },
                 ),
               ),
-            ),
-          ],
+            ],
 
-          // ── Folders (when not actively filtering) ─────────────────────────
-          if (!isFiltering && folders.isNotEmpty) ...[
-            const SliverToBoxAdapter(child: _SectionHeader(title: 'Folders')),
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              sliver: SliverList.separated(
-                itemCount: folders.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 8),
-                itemBuilder: (ctx, i) {
-                  final folder = folders[i];
-                  final appsInFolder = libState.appsInFolder(folder.id);
-                  return _FolderTile(
-                    folder: folder,
-                    apps: appsInFolder,
-                    onToggleExpand: () => ref
-                        .read(webAppNotifierProvider.notifier)
-                        .toggleFolderExpanded(folder.id),
-                    onRename: () => _showFolderDialog(existing: folder),
-                    onDelete: () => _confirmDeleteFolder(folder),
-                    onLaunchApp: (app) => context.push('/session/${app.id}'),
-                    onAppMenu: _openAppMenu,
-                  );
-                },
-              ),
-            ),
-          ],
-
-          // ── My Installed Apps ─────────────────────────────────────────────
-          SliverToBoxAdapter(
-            child: _SectionHeader(
-              title: isFiltering ? 'Matching Apps' : 'My Apps',
-              trailing: Text(
-                '${filteredApps.length}',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: scheme.onSurfaceVariant,
+            // ── My Apps Header with View Toggle & New Folder ─────────────────
+            SliverToBoxAdapter(
+              child: _SectionHeader(
+                title: isFiltering ? 'Matching Apps' : 'My Apps',
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'New folder',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(
+                        Icons.create_new_folder_outlined,
+                        size: 20,
+                      ),
+                      onPressed: () => _showFolderDialog(),
+                    ),
+                    IconButton(
+                      tooltip: _isListMode ? 'Grid view' : 'List view',
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(
+                        _isListMode
+                            ? Icons.grid_view_rounded
+                            : Icons.view_list_rounded,
+                        size: 20,
+                      ),
+                      onPressed: () =>
+                          setState(() => _isListMode = !_isListMode),
+                    ),
+                  ],
                 ),
               ),
             ),
-          ),
-          if (filteredApps.isEmpty)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: Card(
-                  margin: EdgeInsets.zero,
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      children: [
-                        Icon(
-                          isFiltering
-                              ? Icons.search_off_rounded
-                              : Icons.apps_outage_rounded,
-                          size: 36,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          isFiltering
-                              ? 'No installed apps match your filter.'
-                              : 'No web apps installed yet.',
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          isFiltering
-                              ? 'Try clearing your search or checking the catalog below.'
-                              : 'Tap "Add Website" or pick a verified site from the catalog below.',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            if (filteredApps.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 4,
+                  ),
+                  child: Card(
+                    margin: EdgeInsets.zero,
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Row(
+                        children: [
+                          Icon(
+                            isFiltering
+                                ? Icons.search_off_rounded
+                                : Icons.apps_rounded,
                             color: scheme.onSurfaceVariant,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              isFiltering
+                                  ? 'No matching apps.'
+                                  : 'Tap + Add or pick a site below.',
+                              style: TextStyle(
+                                color: scheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            )
-          else if (_isListMode)
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              sliver: SliverList.separated(
-                itemCount: filteredApps.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 8),
-                itemBuilder: (ctx, i) {
-                  final app = filteredApps[i];
-                  return InstalledAppCard(
-                    app: app,
-                    isListMode: true,
-                    onTap: () => context.push('/session/${app.id}'),
-                    onMenu: () => _openAppMenu(app),
-                  );
-                },
-              ),
-            )
-          else
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              sliver: SliverGrid(
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 150,
-                  mainAxisSpacing: 10,
-                  crossAxisSpacing: 10,
-                  childAspectRatio: 0.92,
-                ),
-                delegate: SliverChildBuilderDelegate(
-                  (ctx, i) {
+              )
+            else if (_isListMode)
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: SliverList.separated(
+                  itemCount: filteredApps.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (ctx, i) {
                     final app = filteredApps[i];
                     return InstalledAppCard(
                       app: app,
-                      isListMode: false,
+                      isListMode: true,
                       onTap: () => context.push('/session/${app.id}'),
                       onMenu: () => _openAppMenu(app),
                     );
                   },
-                  childCount: filteredApps.length,
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: SliverGrid(
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 140,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    childAspectRatio: 0.9,
+                  ),
+                  delegate: SliverChildBuilderDelegate(
+                    (ctx, i) {
+                      final app = filteredApps[i];
+                      return InstalledAppCard(
+                        app: app,
+                        isListMode: false,
+                        onTap: () => context.push('/session/${app.id}'),
+                        onMenu: () => _openAppMenu(app),
+                      );
+                    },
+                    childCount: filteredApps.length,
+                  ),
                 ),
               ),
-            ),
 
-          // ── Verified Website Catalog ──────────────────────────────────────
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Verified Catalog',
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                        Text(
-                          catalogState.isCheckingHealth
-                              ? 'Checking ${catalogState.healthCheckedCount}/${catalogState.healthTotalCount} sites…'
-                              : '${filteredCatalog.length} sites available to add or preview',
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: scheme.onSurfaceVariant),
-                        ),
-                      ],
-                    ),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: catalogState.isCheckingHealth
-                        ? null
-                        : () => ref
-                              .read(catalogNotifierProvider.notifier)
-                              .runHealthCheck(),
-                    icon: catalogState.isCheckingHealth
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.health_and_safety_outlined, size: 18),
-                    label: Text(
-                      catalogState.isCheckingHealth ? 'Checking' : 'Check Health',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          if (catalogState.isLoading)
-            const SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-            )
-          else if (filteredCatalog.isEmpty)
+            // ── Catalog Section ──────────────────────────────────────────────
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: Text(
-                  isFiltering
-                      ? 'No catalog websites match your current filter.'
-                      : 'All catalog websites are already installed in My Apps.',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+                padding: const EdgeInsets.fromLTRB(16, 22, 16, 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Text(
+                            'Catalog',
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            catalogState.isCheckingHealth
+                                ? '${catalogState.healthCheckedCount}/${catalogState.healthTotalCount}'
+                                : '${filteredCatalog.length}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: catalogState.isCheckingHealth
+                          ? null
+                          : () => ref
+                                .read(catalogNotifierProvider.notifier)
+                                .runHealthCheck(),
+                      icon: catalogState.isCheckingHealth
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.health_and_safety_outlined, size: 17),
+                      label: Text(
+                        catalogState.isCheckingHealth ? 'Checking' : 'Check',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            )
-          else
-            ..._buildCatalogSlivers(
-              context,
-              catalogState.categories,
-              filteredCatalog,
             ),
 
-          const SliverToBoxAdapter(child: SizedBox(height: 96)),
-        ],
+            if (catalogState.isLoading)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              )
+            else if (filteredCatalog.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  child: Text(
+                    isFiltering
+                        ? 'No matching catalog sites.'
+                        : 'All catalog sites are installed.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              )
+            else
+              ..._buildCatalogSlivers(
+                context,
+                catalogState.categories,
+                filteredCatalog,
+              ),
+
+            const SliverToBoxAdapter(child: SizedBox(height: 36)),
+          ],
+        ),
       ),
     );
   }
@@ -614,16 +669,18 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
     for (final catId in orderedIds) {
       final cat = categoryById[catId];
       final items = grouped[catId]!;
-      final heading = cat != null ? '${cat.emoji} ${cat.title}' : catId;
+      final heading = cat != null ? cat.title : catId;
 
       slivers.add(
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             child: Text(
-              heading,
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              heading.toUpperCase(),
+              style: TextStyle(
+                fontSize: 11.5,
                 fontWeight: FontWeight.w700,
+                letterSpacing: 0.9,
                 color: Theme.of(context).colorScheme.primary,
               ),
             ),
@@ -664,7 +721,7 @@ class _SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 14, 12, 6),
       child: Row(
         children: [
           Text(
@@ -718,7 +775,9 @@ class _QuickLaunchTile extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.labelSmall,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ],
         ),
@@ -767,7 +826,10 @@ class _FolderTile extends StatelessWidget {
               folder.name,
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
-            subtitle: Text('${apps.length} app${apps.length == 1 ? '' : 's'}'),
+            subtitle: Text(
+              '${apps.length} app${apps.length == 1 ? '' : 's'}',
+              style: const TextStyle(fontSize: 11.5),
+            ),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

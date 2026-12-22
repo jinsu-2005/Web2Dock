@@ -12,6 +12,7 @@ class FilterListManager {
   FilterListManager._();
 
   static const Duration _updateInterval = Duration(hours: 24);
+  static Future<ShieldStats>? _inFlightSync;
 
   /// Resolves the effective list of built-in + custom filter lists according to [settings].
   static List<FilterList> resolveEffectiveLists(AppSettings settings) {
@@ -55,11 +56,29 @@ class FilterListManager {
     return resolved;
   }
 
-  /// Syncs cached lists immediately, then refreshes stale lists (or forces update)
-  /// and atomically swaps them into ShieldRuleEngine without an unprotected gap.
+  /// Deduplicated sync: loads cached lists once immediately, then downloads any
+  /// missing/stale lists and ONLY reloads the native engine if files actually changed.
   static Future<ShieldStats> syncWithEngine(
     AppSettings settings, {
     bool forceDownload = false,
+  }) async {
+    if (!forceDownload && _inFlightSync != null) {
+      return _inFlightSync!;
+    }
+    final future = _performSync(settings, forceDownload: forceDownload);
+    _inFlightSync = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlightSync, future)) {
+        _inFlightSync = null;
+      }
+    }
+  }
+
+  static Future<ShieldStats> _performSync(
+    AppSettings settings, {
+    required bool forceDownload,
   }) async {
     if (!settings.adBlockerEnabled) {
       await ShieldChannel.clearRules();
@@ -73,20 +92,32 @@ class FilterListManager {
       return const ShieldStats();
     }
 
-    // 1. Load existing cached lists immediately for instant protection on startup
+    // 1. Load existing cached lists immediately for instant startup protection
+    ShieldStats? initialStats;
+    var loadedFromCacheCount = 0;
     if (!forceDownload) {
       final cached = await getCachedListPaths(enabledLists);
       if (cached.isNotEmpty) {
-        await ShieldChannel.loadFilterLists(cached);
+        initialStats = await ShieldChannel.loadFilterLists(cached);
+        loadedFromCacheCount = cached.length;
       }
     }
 
-    // 2. Download any missing or stale lists (concurrently in small batches of 3)
-    final updatedPaths = await updateLists(enabledLists, force: forceDownload);
-    if (updatedPaths.isEmpty) {
-      return ShieldChannel.getStats();
+    // 2. Download any missing or stale lists
+    final update = await _updateLists(enabledLists, force: forceDownload);
+    if (update.paths.isEmpty) {
+      return initialStats ?? await ShieldChannel.getStats();
     }
-    return ShieldChannel.loadFilterLists(updatedPaths);
+
+    // 3. Avoid redundant double-parse if every list was already fresh & loaded from cache!
+    if (!forceDownload &&
+        !update.anyDownloaded &&
+        loadedFromCacheCount == update.paths.length &&
+        initialStats != null) {
+      return initialStats;
+    }
+
+    return ShieldChannel.loadFilterLists(update.paths);
   }
 
   static Future<Directory> _getCacheDir() async {
@@ -128,7 +159,10 @@ class FilterListManager {
     await metaFile.writeAsString('${ts.toIso8601String()}\n${etag ?? ''}');
   }
 
-  static Future<String?> downloadList(FilterList list, {bool force = false}) async {
+  static Future<({String? path, bool changed})> _downloadList(
+    FilterList list, {
+    bool force = false,
+  }) async {
     final file = await _listFile(list.id);
     final meta = await _readMeta(list.id);
 
@@ -136,7 +170,7 @@ class FilterListManager {
         await file.exists() &&
         meta.updatedAt != null &&
         DateTime.now().difference(meta.updatedAt!) < _updateInterval) {
-      return file.path;
+      return (path: file.path, changed: false);
     }
 
     for (final candidateUrl in list.allUrls) {
@@ -156,44 +190,44 @@ class FilterListManager {
 
         if (response.statusCode == 304 && await file.exists()) {
           await _writeMeta(list.id, DateTime.now(), meta.etag);
-          return file.path;
+          return (path: file.path, changed: false);
         }
 
         if (response.statusCode == 200 && response.body.isNotEmpty) {
-          // Atomic write via temp file to avoid truncated/corrupted lists
           final tmp = File('${file.path}.tmp');
           await tmp.writeAsString(response.body);
           await tmp.rename(file.path);
           await _writeMeta(list.id, DateTime.now(), response.headers['etag']);
-          return file.path;
+          return (path: file.path, changed: true);
         }
       } catch (e) {
         AppLogger.warn('FilterListManager', 'Failed $candidateUrl for ${list.id}', e);
       }
     }
 
-    if (await file.exists()) return file.path;
-    return null;
+    if (await file.exists()) return (path: file.path, changed: false);
+    return (path: null, changed: false);
   }
 
-  static Future<List<String>> updateLists(
+  static Future<({List<String> paths, bool anyDownloaded})> _updateLists(
     List<FilterList> lists, {
     bool force = false,
   }) async {
     final enabled = lists.where((l) => l.enabled).toList();
-    final results = <String>[];
+    final paths = <String>[];
+    var anyDownloaded = false;
 
-    // Fetch up to 3 lists concurrently for fast startup without flooding connections
     for (var i = 0; i < enabled.length; i += 3) {
       final chunk = enabled.sublist(i, (i + 3).clamp(0, enabled.length));
-      final chunkPaths = await Future.wait(
-        chunk.map((l) => downloadList(l, force: force)),
+      final chunkResults = await Future.wait(
+        chunk.map((l) => _downloadList(l, force: force)),
       );
-      for (final p in chunkPaths) {
-        if (p != null) results.add(p);
+      for (final res in chunkResults) {
+        if (res.path != null) paths.add(res.path!);
+        if (res.changed) anyDownloaded = true;
       }
     }
-    return results;
+    return (paths: paths, anyDownloaded: anyDownloaded);
   }
 
   static Future<List<String>> getCachedListPaths(List<FilterList> lists) async {

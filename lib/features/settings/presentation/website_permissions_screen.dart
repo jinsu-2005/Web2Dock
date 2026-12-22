@@ -12,73 +12,143 @@ class WebsitePermissionsScreen extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Website Permissions')),
+      appBar: AppBar(
+        title: const Text(
+          'Site Permissions',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
       body: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 12),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-            child: Text(
-              'Default site permissions and saved per-origin decisions. '
-              'Android system permissions are requested on demand when a website asks.',
-              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
+          const _Header('Defaults'),
+          Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (var i = 0; i < WebPermissionResources.all.length; i++) ...[
+                  if (i > 0) const Divider(height: 1, indent: 60),
+                  ListTile(
+                    leading: Icon(
+                      _iconFor(WebPermissionResources.all[i]),
+                      color: scheme.primary,
+                    ),
+                    title: Text(
+                      WebPermissionResources.all[i],
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    trailing: DropdownButton<PermissionState>(
+                      value:
+                          permissions.defaultPermissions[WebPermissionResources
+                              .all[i]] ??
+                          PermissionState.prompt,
+                      underline: const SizedBox(),
+                      items: const [
+                        DropdownMenuItem(
+                          value: PermissionState.prompt,
+                          child: Text('Ask'),
+                        ),
+                        DropdownMenuItem(
+                          value: PermissionState.granted,
+                          child: Text('Allow'),
+                        ),
+                        DropdownMenuItem(
+                          value: PermissionState.denied,
+                          child: Text('Block'),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) {
+                          notifier.setDefaultPermission(
+                            WebPermissionResources.all[i],
+                            v,
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
-          const _Header('Default Permissions'),
-          for (final resource in WebPermissionResources.all)
-            ListTile(
-              leading: Icon(_iconFor(resource), color: scheme.primary),
-              title: Text(resource),
-              trailing: DropdownButton<PermissionState>(
-                value: permissions.defaultPermissions[resource] ?? PermissionState.prompt,
-                underline: const SizedBox(),
-                items: const [
-                  DropdownMenuItem(value: PermissionState.prompt, child: Text('Ask First')),
-                  DropdownMenuItem(value: PermissionState.granted, child: Text('Allow')),
-                  DropdownMenuItem(value: PermissionState.denied, child: Text('Block')),
+          if (permissions.sitePermissions.isNotEmpty) ...[
+            const _Header('Per-Site'),
+            Card(
+              margin: EdgeInsets.zero,
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  for (final siteEntry in permissions.sitePermissions.entries)
+                    for (final permEntry in siteEntry.value.entries)
+                      ListTile(
+                        leading: Icon(
+                          _iconFor(permEntry.key),
+                          color: scheme.secondary,
+                        ),
+                        title: Text(
+                          siteEntry.key,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        subtitle: Text(
+                          permEntry.key,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            DropdownButton<PermissionState>(
+                              value: permEntry.value,
+                              underline: const SizedBox(),
+                              items: const [
+                                DropdownMenuItem(
+                                  value: PermissionState.granted,
+                                  child: Text('Allow'),
+                                ),
+                                DropdownMenuItem(
+                                  value: PermissionState.denied,
+                                  child: Text('Block'),
+                                ),
+                              ],
+                              onChanged: (v) {
+                                if (v != null) {
+                                  notifier.setSitePermission(
+                                    siteEntry.key,
+                                    permEntry.key,
+                                    v,
+                                  );
+                                }
+                              },
+                            ),
+                            IconButton(
+                              tooltip: 'Reset',
+                              icon: Icon(
+                                Icons.delete_outline_rounded,
+                                size: 20,
+                                color: scheme.error,
+                              ),
+                              onPressed: () => notifier.removeSitePermission(
+                                siteEntry.key,
+                                permEntry.key,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                 ],
-                onChanged: (v) {
-                  if (v != null) notifier.setDefaultPermission(resource, v);
-                },
               ),
             ),
-          if (permissions.sitePermissions.isNotEmpty) ...[
-            const _Header('Site Exceptions'),
-            for (final siteEntry in permissions.sitePermissions.entries)
-              for (final permEntry in siteEntry.value.entries)
-                ListTile(
-                  leading: Icon(_iconFor(permEntry.key), color: scheme.secondary),
-                  title: Text(
-                    siteEntry.key,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(permEntry.key),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      DropdownButton<PermissionState>(
-                        value: permEntry.value,
-                        underline: const SizedBox(),
-                        items: const [
-                          DropdownMenuItem(value: PermissionState.granted, child: Text('Allow')),
-                          DropdownMenuItem(value: PermissionState.denied, child: Text('Block')),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) {
-                            notifier.setSitePermission(siteEntry.key, permEntry.key, v);
-                          }
-                        },
-                      ),
-                      IconButton(
-                        tooltip: 'Remove exception',
-                        icon: Icon(Icons.delete_outline_rounded, color: scheme.error),
-                        onPressed: () =>
-                            notifier.removeSitePermission(siteEntry.key, permEntry.key),
-                      ),
-                    ],
-                  ),
-                ),
           ],
         ],
       ),
@@ -93,10 +163,8 @@ class WebsitePermissionsScreen extends ConsumerWidget {
         return Icons.mic_none_rounded;
       case WebPermissionResources.location:
         return Icons.location_on_outlined;
-      case WebPermissionResources.protectedMedia:
-        return Icons.verified_user_outlined;
       default:
-        return Icons.security_rounded;
+        return Icons.verified_user_outlined;
     }
   }
 }
@@ -108,14 +176,15 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 6),
+      padding: const EdgeInsets.fromLTRB(4, 14, 4, 8),
       child: Text(
         title.toUpperCase(),
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: Theme.of(context).colorScheme.primary,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.0,
-            ),
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.0,
+          color: Theme.of(context).colorScheme.primary,
+        ),
       ),
     );
   }
