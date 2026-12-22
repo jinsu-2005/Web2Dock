@@ -1052,6 +1052,7 @@ class _WebSessionScreenState extends ConsumerState<WebSessionScreen>
                       isPreview: _isPreviewSession,
                       showBackToLibrary: !isShortcutMode,
                       dockedAtBottom: dockBottom,
+                      drawerColorHex: settings.drawerColorHex,
                       onNavigate: _navigateTo,
                       onBackToLibrary: () =>
                           Navigator.of(context).canPop() ? context.pop() : context.go('/'),
@@ -1261,6 +1262,7 @@ class _ControlDrawer extends StatelessWidget {
   final bool isPreview;
   final bool showBackToLibrary;
   final bool dockedAtBottom;
+  final String drawerColorHex;
   final ValueChanged<String> onNavigate;
   final VoidCallback onBackToLibrary;
   final VoidCallback onWebBack;
@@ -1295,6 +1297,7 @@ class _ControlDrawer extends StatelessWidget {
     required this.isPreview,
     required this.showBackToLibrary,
     this.dockedAtBottom = false,
+    this.drawerColorHex = '',
     required this.onNavigate,
     required this.onBackToLibrary,
     required this.onWebBack,
@@ -1317,211 +1320,279 @@ class _ControlDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final brightness = Theme.of(context).brightness;
     final isSecure = currentUrl.startsWith('https://');
+    final isCustomSurface = drawerColorHex.isNotEmpty;
+    final bgColor = HandleStyleLabels.resolveDrawerBackground(
+      drawerColorHex: drawerColorHex,
+      scheme: scheme,
+      siteThemeColor: themeColor,
+      brightness: brightness,
+    );
+    final isBgLight = bgColor.computeLuminance() > 0.45;
+    final fgColor = isCustomSurface
+        ? (isBgLight ? const Color(0xFF0F172A) : Colors.white)
+        : scheme.onSurface;
+    final mutedColor = isCustomSurface
+        ? fgColor.withValues(alpha: 0.72)
+        : scheme.onSurfaceVariant;
+    final inputBg = isCustomSurface
+        ? fgColor.withValues(alpha: isBgLight ? 0.08 : 0.10)
+        : scheme.surfaceContainerHighest.withValues(alpha: 0.65);
+    final borderColor = isCustomSurface
+        ? fgColor.withValues(alpha: 0.16)
+        : scheme.outlineVariant.withValues(alpha: 0.5);
+    final drawerRadius = dockedAtBottom
+        ? const BorderRadius.vertical(top: Radius.circular(22))
+        : const BorderRadius.vertical(bottom: Radius.circular(22));
 
     return Material(
-      color: scheme.surfaceContainer,
+      color: bgColor,
       elevation: 12,
-      borderRadius: dockedAtBottom
-          ? const BorderRadius.vertical(top: Radius.circular(22))
-          : const BorderRadius.vertical(bottom: Radius.circular(22)),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 14),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Header row
-            Row(
-              children: [
-                if (showBackToLibrary)
-                  IconButton(
-                    tooltip: 'Back to Library',
-                    icon: const Icon(Icons.apps_rounded),
-                    onPressed: onBackToLibrary,
+      borderRadius: drawerRadius,
+      clipBehavior: Clip.antiAlias,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: drawerRadius,
+          border: isCustomSurface
+              ? Border.all(color: fgColor.withValues(alpha: 0.12))
+              : null,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Header row
+              Row(
+                children: [
+                  if (showBackToLibrary)
+                    IconButton(
+                      tooltip: 'Back to Library',
+                      icon: Icon(Icons.apps_rounded, color: fgColor),
+                      onPressed: onBackToLibrary,
+                    ),
+                  AppIconAvatar(
+                    faviconUrl: app.faviconUrl,
+                    customIconPath: app.customIconPath,
+                    siteUrl: app.url,
+                    themeColor: themeColor,
+                    size: 30,
+                    borderRadius: 8,
+                    fallbackLabel: app.effectiveDisplayName,
                   ),
-                AppIconAvatar(
-                  faviconUrl: app.faviconUrl,
-                  customIconPath: app.customIconPath,
-                  themeColor: themeColor,
-                  size: 30,
-                  borderRadius: 8,
-                  fallbackLabel: app.effectiveDisplayName,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        app.effectiveDisplayName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                      ),
-                      if (pageTitle != null && pageTitle!.isNotEmpty)
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Text(
-                          pageTitle!,
+                          app.effectiveDisplayName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14,
+                            color: fgColor,
+                          ),
                         ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Customize handle',
-                  icon: const Icon(Icons.auto_awesome_outlined, size: 20),
-                  onPressed: onCustomizeHandle,
-                ),
-                IconButton(
-                  tooltip: 'Close toolbar',
-                  icon: Icon(
-                    dockedAtBottom
-                        ? Icons.keyboard_arrow_down_rounded
-                        : Icons.keyboard_arrow_up_rounded,
-                  ),
-                  onPressed: onClose,
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-
-            // URL / Search Bar + Browser Nav Row
-            Container(
-              height: 44,
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest.withValues(alpha: 0.65),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
-              ),
-              child: Row(
-                children: [
-                  const SizedBox(width: 10),
-                  Icon(
-                    isSecure ? Icons.lock_rounded : Icons.lock_open_rounded,
-                    size: 16,
-                    color: isSecure ? Colors.greenAccent.shade400 : Colors.orangeAccent,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: urlController,
-                      style: const TextStyle(fontSize: 13),
-                      decoration: const InputDecoration(
-                        border: InputBorder.none,
-                        isDense: true,
-                        hintText: 'Enter URL or search…',
-                      ),
-                      textInputAction: TextInputAction.go,
-                      keyboardType: TextInputType.url,
-                      onTap: () => urlController.selection = TextSelection(
-                        baseOffset: 0,
-                        extentOffset: urlController.text.length,
-                      ),
-                      onSubmitted: onNavigate,
+                        if (pageTitle != null && pageTitle!.isNotEmpty)
+                          Text(
+                            pageTitle!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11, color: mutedColor),
+                          ),
+                      ],
                     ),
                   ),
                   IconButton(
-                    tooltip: isLoading ? 'Stop' : 'Reload',
-                    icon: Icon(isLoading ? Icons.close_rounded : Icons.refresh_rounded, size: 18),
-                    onPressed: onReloadOrStop,
+                    tooltip: 'Customize handle & panel',
+                    icon: Icon(Icons.palette_outlined, size: 20, color: fgColor),
+                    onPressed: onCustomizeHandle,
+                  ),
+                  IconButton(
+                    tooltip: 'Close toolbar',
+                    icon: Icon(
+                      dockedAtBottom
+                          ? Icons.keyboard_arrow_down_rounded
+                          : Icons.keyboard_arrow_up_rounded,
+                      color: fgColor,
+                    ),
+                    onPressed: onClose,
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 10),
-
-            // Primary Navigation Row (Back / Forward / Home / Find / External)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                _ToolbarAction(
-                  icon: Icons.arrow_back_rounded,
-                  label: 'Back',
-                  enabled: canGoBack,
-                  onTap: onWebBack,
-                ),
-                _ToolbarAction(
-                  icon: Icons.arrow_forward_rounded,
-                  label: 'Forward',
-                  enabled: canGoForward,
-                  onTap: onWebForward,
-                ),
-                _ToolbarAction(
-                  icon: Icons.home_outlined,
-                  label: 'Home',
-                  onTap: onGoHomeUrl,
-                ),
-                _ToolbarAction(
-                  icon: Icons.find_in_page_outlined,
-                  label: 'Find',
-                  onTap: onFindInPage,
-                ),
-                _ToolbarAction(
-                  icon: Icons.open_in_browser_rounded,
-                  label: 'Browser',
-                  onTap: onOpenExternal,
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-
-            // Feature Actions Row (Shield / Desktop / PiP / Share / Settings)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                _ToolbarAction(
-                  icon: shieldEnabled ? Icons.shield_rounded : Icons.shield_outlined,
-                  label: shieldEnabled ? 'Shield ($blockedCount)' : 'Shield Off',
-                  color: shieldEnabled ? Colors.greenAccent.shade400 : null,
-                  onTap: onOpenShieldLog,
-                  onLongPress: onToggleShield,
-                ),
-                _ToolbarAction(
-                  icon: desktopMode ? Icons.desktop_windows_rounded : Icons.smartphone_rounded,
-                  label: desktopMode ? 'Desktop' : 'Mobile',
-                  color: desktopMode ? scheme.primary : null,
-                  onTap: onToggleDesktopMode,
-                ),
-                _ToolbarAction(
-                  icon: Icons.picture_in_picture_alt_rounded,
-                  label: 'PiP',
-                  onTap: onPip,
-                ),
-                _ToolbarAction(
-                  icon: Icons.share_rounded,
-                  label: 'Share',
-                  onTap: onShare,
-                ),
-                if (!isPreview)
-                  _ToolbarAction(
-                    icon: Icons.tune_rounded,
-                    label: 'Settings',
-                    onTap: onShowSettings,
-                  ),
-              ],
-            ),
-
-            // Quick Text Zoom Row
-            if (!isPreview) ...[
               const SizedBox(height: 8),
+
+              // URL / Search Bar + Browser Nav Row
+              Container(
+                height: 44,
+                decoration: BoxDecoration(
+                  color: inputBg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: borderColor),
+                ),
+                child: Row(
+                  children: [
+                    const SizedBox(width: 10),
+                    Icon(
+                      isSecure ? Icons.lock_rounded : Icons.lock_open_rounded,
+                      size: 16,
+                      color: isSecure ? Colors.greenAccent.shade400 : Colors.orangeAccent,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: urlController,
+                        style: TextStyle(fontSize: 13, color: fgColor),
+                        cursorColor: fgColor,
+                        decoration: InputDecoration(
+                          border: InputBorder.none,
+                          isDense: true,
+                          hintText: 'Enter URL or search…',
+                          hintStyle: TextStyle(color: mutedColor),
+                        ),
+                        textInputAction: TextInputAction.go,
+                        keyboardType: TextInputType.url,
+                        onTap: () => urlController.selection = TextSelection(
+                          baseOffset: 0,
+                          extentOffset: urlController.text.length,
+                        ),
+                        onSubmitted: onNavigate,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: isLoading ? 'Stop' : 'Reload',
+                      icon: Icon(
+                        isLoading ? Icons.close_rounded : Icons.refresh_rounded,
+                        size: 18,
+                        color: fgColor,
+                      ),
+                      onPressed: onReloadOrStop,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+
+              // Primary Navigation Row (Back / Forward / Home / Find / External)
               Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
-                  Text('Text Size:', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-                  IconButton(
-                    icon: const Icon(Icons.remove_circle_outline, size: 20),
-                    onPressed: textZoom > 70 ? () => onAdjustTextZoom(-10) : null,
+                  _ToolbarAction(
+                    icon: Icons.arrow_back_rounded,
+                    label: 'Back',
+                    enabled: canGoBack,
+                    defaultColor: mutedColor,
+                    onTap: onWebBack,
                   ),
-                  Text('$textZoom%', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                  IconButton(
-                    icon: const Icon(Icons.add_circle_outline, size: 20),
-                    onPressed: textZoom < 160 ? () => onAdjustTextZoom(10) : null,
+                  _ToolbarAction(
+                    icon: Icons.arrow_forward_rounded,
+                    label: 'Forward',
+                    enabled: canGoForward,
+                    defaultColor: mutedColor,
+                    onTap: onWebForward,
+                  ),
+                  _ToolbarAction(
+                    icon: Icons.home_outlined,
+                    label: 'Home',
+                    defaultColor: mutedColor,
+                    onTap: onGoHomeUrl,
+                  ),
+                  _ToolbarAction(
+                    icon: Icons.find_in_page_outlined,
+                    label: 'Find',
+                    defaultColor: mutedColor,
+                    onTap: onFindInPage,
+                  ),
+                  _ToolbarAction(
+                    icon: Icons.open_in_browser_rounded,
+                    label: 'Browser',
+                    defaultColor: mutedColor,
+                    onTap: onOpenExternal,
                   ),
                 ],
               ),
+              const SizedBox(height: 8),
+
+              // Feature Actions Row (Shield / Desktop / PiP / Share / Settings)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _ToolbarAction(
+                    icon: shieldEnabled ? Icons.shield_rounded : Icons.shield_outlined,
+                    label: shieldEnabled ? 'Shield ($blockedCount)' : 'Shield Off',
+                    color: shieldEnabled ? Colors.greenAccent.shade400 : null,
+                    defaultColor: mutedColor,
+                    onTap: onOpenShieldLog,
+                    onLongPress: onToggleShield,
+                  ),
+                  _ToolbarAction(
+                    icon: desktopMode ? Icons.desktop_windows_rounded : Icons.smartphone_rounded,
+                    label: desktopMode ? 'Desktop' : 'Mobile',
+                    color: desktopMode ? scheme.primary : null,
+                    defaultColor: mutedColor,
+                    onTap: onToggleDesktopMode,
+                  ),
+                  _ToolbarAction(
+                    icon: Icons.picture_in_picture_alt_rounded,
+                    label: 'PiP',
+                    defaultColor: mutedColor,
+                    onTap: onPip,
+                  ),
+                  _ToolbarAction(
+                    icon: Icons.share_rounded,
+                    label: 'Share',
+                    defaultColor: mutedColor,
+                    onTap: onShare,
+                  ),
+                  if (!isPreview)
+                    _ToolbarAction(
+                      icon: Icons.tune_rounded,
+                      label: 'Settings',
+                      defaultColor: mutedColor,
+                      onTap: onShowSettings,
+                    ),
+                ],
+              ),
+
+              // Quick Text Zoom Row
+              if (!isPreview) ...[
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text('Text Size:', style: TextStyle(fontSize: 12, color: mutedColor)),
+                    IconButton(
+                      icon: Icon(
+                        Icons.remove_circle_outline,
+                        size: 20,
+                        color: textZoom > 70 ? fgColor : fgColor.withValues(alpha: 0.25),
+                      ),
+                      onPressed: textZoom > 70 ? () => onAdjustTextZoom(-10) : null,
+                    ),
+                    Text(
+                      '$textZoom%',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: fgColor,
+                      ),
+                    ),
+                    IconButton(
+                      icon: Icon(
+                        Icons.add_circle_outline,
+                        size: 20,
+                        color: textZoom < 160 ? fgColor : fgColor.withValues(alpha: 0.25),
+                      ),
+                      onPressed: textZoom < 160 ? () => onAdjustTextZoom(10) : null,
+                    ),
+                  ],
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -1534,6 +1605,7 @@ class _ToolbarAction extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
   final Color? color;
+  final Color? defaultColor;
   final bool enabled;
 
   const _ToolbarAction({
@@ -1542,15 +1614,17 @@ class _ToolbarAction extends StatelessWidget {
     required this.onTap,
     this.onLongPress,
     this.color,
+    this.defaultColor,
     this.enabled = true,
   });
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final baseColor = defaultColor ?? scheme.onSurfaceVariant;
     final effectiveColor = !enabled
-        ? scheme.onSurface.withValues(alpha: 0.25)
-        : (color ?? scheme.onSurfaceVariant);
+        ? baseColor.withValues(alpha: 0.30)
+        : (color ?? baseColor);
 
     return InkWell(
       onTap: enabled ? onTap : null,

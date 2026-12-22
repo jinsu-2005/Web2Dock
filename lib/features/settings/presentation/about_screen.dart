@@ -100,10 +100,24 @@ class AboutScreen extends StatelessWidget {
             child: Column(
               children: [
                 _AboutLinkRow(
+                  icon: Icons.public_rounded,
+                  badgeColor: Color(0xFF06B6D4),
+                  title: 'Official Website',
+                  url: AppLinks.website,
+                ),
+                Divider(height: 1, indent: 64),
+                _AboutLinkRow(
                   icon: Icons.code_rounded,
                   badgeColor: Color(0xFF6366F1),
                   title: 'GitHub Repository',
                   url: AppLinks.githubRepo,
+                ),
+                Divider(height: 1, indent: 64),
+                _AboutLinkRow(
+                  icon: Icons.extension_outlined,
+                  badgeColor: Color(0xFFA855F7),
+                  title: 'Catalog Repository',
+                  url: AppLinks.catalogRepo,
                 ),
                 Divider(height: 1, indent: 64),
                 _AboutLinkRow(

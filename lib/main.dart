@@ -15,6 +15,7 @@ import 'features/website_app/presentation/web_app_provider.dart';
 import 'features/website_library/presentation/catalog_sources_screen.dart';
 import 'features/website_library/presentation/website_library_screen.dart';
 import 'features/website_onboarding/presentation/add_website_screen.dart';
+import 'platform/favicon_resolver.dart';
 import 'platform/shortcut_channel.dart';
 import 'platform/system_channel.dart';
 
@@ -57,6 +58,7 @@ Future<void> main() async {
   final prefs = results[0] as SharedPreferences;
   final initialAppId = results[1] as String?;
   final initialCatalogUrl = results[2] as String?;
+  FaviconResolver.initialize(prefs);
 
   runApp(
     ProviderScope(

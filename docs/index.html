@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Web2Dock - Isolated, Ad-Free WebApps for Android</title>
+  <meta name="description" content="Turn any website into an isolated, ad-free native Android app with Web2Dock Shield, Control Handle 2.0, Biometric Lock, video PiP, and modular external JSON catalogs. Open-source under GNU GPL-3.0." />
+  <meta name="theme-color" content="#0B0F1A" />
+  <meta property="og:title" content="Web2Dock - Isolated, Ad-Free WebApps for Android" />
+  <meta property="og:description" content="Per-app WebKit sandboxes, lock-free Kotlin ABP/uBO ad blocking, a customizable floating Control Handle, and modular JSON catalogs. GNU GPL-3.0." />
+  <meta property="og:image" content="https://jinsu-2005.github.io/Web2Dock/assets/AppIcon.png" />
+  <meta property="og:url" content="https://jinsu-2005.github.io/Web2Dock/" />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/png" href="assets/AppIcon.png" />
+  <link rel="apple-touch-icon" href="assets/AppIcon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/regular/style.css" />
+  <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/bold/style.css" />
+  <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/fill/style.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a href="#top" class="brand" aria-label="Web2Dock Home">
+        <img src="assets/AppIcon.png" alt="Web2Dock icon" class="brand-logo logo-dark" width="32" height="32" />
+        <img src="assets/AppIconLight.png" alt="Web2Dock icon" class="brand-logo logo-light" width="32" height="32" />
+        <span class="brand-name">Web2Dock</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#handle-studio">Control Handle</a>
+        <a href="#catalogs">Catalogs</a>
+        <a href="#privacy">Privacy</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button type="button" id="themeToggle" class="icon-btn" aria-label="Toggle light and dark theme" title="Toggle theme">
+          <i class="ph-bold ph-sun" id="themeIcon" aria-hidden="true"></i>
+        </button>
+        <a href="https://github.com/jinsu-2005/Web2Dock/releases/latest" class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer">
+          <i class="ph-bold ph-download-simple" aria-hidden="true"></i>
+          <span>Download APK</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Asymmetric Split Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">OPEN-SOURCE ANDROID APP</p>
+          <h1>Turn any website into an isolated Android app.</h1>
+          <p class="hero-sub">
+            Per-app WebKit sandboxes, lock-free ABP/uBO content blocking, and a floating control handle you can style and dock anywhere.
+          </p>
+          <div class="hero-ctas">
+            <a href="https://github.com/jinsu-2005/Web2Dock/releases/latest" class="btn btn-primary" target="_blank" rel="noopener noreferrer">
+              <i class="ph-bold ph-download-simple" aria-hidden="true"></i>
+              <span>Download APK</span>
+            </a>
+            <a href="https://github.com/jinsu-2005/Web2Dock" class="btn btn-secondary" target="_blank" rel="noopener noreferrer">
+              <i class="ph-bold ph-github-logo" aria-hidden="true"></i>
+              <span>GitHub Repo</span>
+            </a>
+          </div>
+        </div>
+
+        <div class="hero-visual">
+          <div class="phone-stage">
+            <figure class="phone-frame phone-primary">
+              <img src="screenshots/control-drawer.png" alt="Web2Dock Dark Blue expanded control drawer with active Shield counter over Google" width="1080" height="2400" loading="eager" />
+            </figure>
+            <figure class="phone-frame phone-secondary">
+              <img src="screenshots/handle-studio.png" alt="Web2Dock Control Handle customization studio with presets and panel color swatches" width="1080" height="2400" loading="eager" />
+            </figure>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Asymmetric Bento Grid (5 varied cells) -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Built like a native browser engine, not a wrapper.</h2>
+          <p>Every request, cookie jar, shortcut, and video player is engineered in Flutter and Kotlin for speed and isolation.</p>
+        </div>
+
+        <div class="bento-grid">
+          <article class="bento-card bento-wide bento-featured reveal">
+            <div class="bento-content">
+              <div class="card-icon"><i class="ph-fill ph-shield-check" aria-hidden="true"></i></div>
+              <h3>Web2Dock Shield</h3>
+              <p>
+                Lock-free Kotlin filter engine running EasyList, EasyPrivacy, uBlock filters, and custom lists with cosmetic CSS hiding, cross-site redirect blocking, popunder defense, and a live per-session Blocked Log.
+              </p>
+              <div class="stat-strip">
+                <div><strong>395k+</strong><span>filter rules supported</span></div>
+                <div><strong>0 locks</strong><span>on WebView IO threads</span></div>
+              </div>
+            </div>
+            <div class="bento-media">
+              <img src="screenshots/settings-shield.png" alt="Web2Dock Settings displaying 395.6k active ad blocking rules and privacy controls" width="1080" height="2400" loading="lazy" />
+            </div>
+          </article>
+
+          <article class="bento-card bento-tinted reveal">
+            <div class="card-icon"><i class="ph-bold ph-lock-key" aria-hidden="true"></i></div>
+            <h3>Per-App Sandboxes &amp; Biometric Lock</h3>
+            <p>
+              AndroidX WebKit ProfileStore keeps cookies, sessions, and storage isolated per WebApp. Add True Incognito auto-wipe or fingerprint and PIN protection per app.
+            </p>
+          </article>
+
+          <article class="bento-card reveal">
+            <div class="card-icon"><i class="ph-bold ph-sparkle" aria-hidden="true"></i></div>
+            <h3>Smart HD Icon Discovery</h3>
+            <p>
+              Automatically extracts crisp Apple Touch Icons and Web App Manifest PNGs when standard favicon proxies fail, caching icons locally for both cards and launcher shortcuts.
+            </p>
+          </article>
+
+          <article class="bento-card reveal">
+            <div class="card-icon"><i class="ph-bold ph-picture-in-picture" aria-hidden="true"></i></div>
+            <h3>Video PiP &amp; Background Audio</h3>
+            <p>
+              Trigger Android Picture-in-Picture straight from active web video playback, keep audio playing in the background, and toggle Desktop or Mobile User-Agents dynamically.
+            </p>
+          </article>
+
+          <article class="bento-card bento-wide bento-horizontal reveal">
+            <div class="bento-content">
+              <div class="card-icon"><i class="ph-bold ph-squares-four" aria-hidden="true"></i></div>
+              <h3>Adaptive Launcher Shortcuts &amp; Clean Organization</h3>
+              <p>
+                Pin any website to your Android home screen with auto-matched icon backdrops, organize apps into folders and categories, search across everything instantly, and export full offline JSON backups.
+              </p>
+            </div>
+            <div class="mini-pills" aria-label="Highlights">
+              <span>Adaptive Icons</span>
+              <span>Folders</span>
+              <span>Offline JSON Backup</span>
+              <span>Auto-Update Check</span>
+              <span>Per-Site Permissions</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Control Handle 2.0 Sandbox -->
+    <section id="handle-studio" class="section section-alt">
+      <div class="container studio-grid">
+        <div class="studio-info">
+          <h2>Control Handle 2.0</h2>
+          <p>
+            Ditch clunky browser chrome. Place a translucent pill, edge grip, neon orb, or hollow halo ring on any screen edge or float it freely. Pick OLED Black, Dark Blue, Site Color, or any custom hex for the expanded control panel.
+          </p>
+
+          <div class="sandbox-controls" role="region" aria-label="Interactive Control Handle customizer">
+            <div class="control-group">
+              <span class="control-label">Shape</span>
+              <div class="chip-row" id="shapeChips">
+                <button type="button" class="chip active" data-shape="pill">Pill</button>
+                <button type="button" class="chip" data-shape="edge_tab">Edge Tab</button>
+                <button type="button" class="chip" data-shape="orb">Orb</button>
+                <button type="button" class="chip" data-shape="capsule">Capsule</button>
+                <button type="button" class="chip" data-shape="ring">Halo Ring</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <span class="control-label">Effect</span>
+              <div class="chip-row" id="effectChips">
+                <button type="button" class="chip active" data-effect="glass">Glass</button>
+                <button type="button" class="chip" data-effect="glow">Glow</button>
+                <button type="button" class="chip" data-effect="solid">Solid</button>
+                <button type="button" class="chip" data-effect="minimal">Minimal</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <span class="control-label">Dock Edge</span>
+              <div class="chip-row" id="anchorChips">
+                <button type="button" class="chip active" data-anchor="top">Top</button>
+                <button type="button" class="chip" data-anchor="right">Right</button>
+                <button type="button" class="chip" data-anchor="bottom">Bottom</button>
+                <button type="button" class="chip" data-anchor="left">Left</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <span class="control-label">Expanded Panel Color</span>
+              <div class="chip-row" id="panelColorChips">
+                <button type="button" class="chip active" data-panel="#0A1628"><span class="swatch" style="background:#0A1628"></span>Dark Blue</button>
+                <button type="button" class="chip" data-panel="#000000"><span class="swatch" style="background:#000000"></span>Black</button>
+                <button type="button" class="chip" data-panel="#0F1F44"><span class="swatch" style="background:#0F1F44"></span>Royal Navy</button>
+                <button type="button" class="chip" data-panel="#1A1030"><span class="swatch" style="background:#1A1030"></span>Deep Violet</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="studio-stage-wrap">
+          <div class="interactive-device" id="demoViewport" aria-label="Interactive handle preview">
+            <div class="demo-page-bg">
+              <div class="demo-hero-block">
+                <i class="ph-fill ph-play-circle" aria-hidden="true"></i>
+                <div>
+                  <div class="demo-bar demo-bar-lg"></div>
+                  <div class="demo-bar demo-bar-sm"></div>
+                </div>
+              </div>
+              <div class="demo-row">
+                <div class="demo-tile"></div>
+                <div class="demo-tile"></div>
+              </div>
+              <div class="demo-hint" id="demoStatus">Tap the handle to expand the panel</div>
+            </div>
+
+            <button type="button" id="demoHandle" class="demo-handle shape-pill effect-glass anchor-top" aria-label="Toggle preview panel">
+              <i class="ph-bold ph-caret-down" id="demoHandleIcon" aria-hidden="true"></i>
+              <span class="capsule-shield" id="demoShieldBadge" hidden>
+                <i class="ph-fill ph-shield-check" aria-hidden="true"></i> 12
+              </span>
+            </button>
+
+            <div class="demo-drawer" id="demoDrawer" aria-hidden="true">
+              <div class="demo-drawer-head">
+                <div class="demo-drawer-title">
+                  <i class="ph-bold ph-squares-four" aria-hidden="true"></i>
+                  <span>Web2Dock Session</span>
+                </div>
+                <div class="demo-drawer-btns">
+                  <i class="ph-bold ph-palette" aria-hidden="true"></i>
+                  <button type="button" id="closeDemoDrawer" class="demo-close" aria-label="Close preview panel">
+                    <i class="ph-bold ph-caret-up" aria-hidden="true"></i>
+                  </button>
+                </div>
+              </div>
+              <div class="demo-url-bar">
+                <i class="ph-fill ph-lock-simple" aria-hidden="true"></i>
+                <span>https://example.com/</span>
+              </div>
+              <div class="demo-actions">
+                <span><i class="ph-fill ph-shield-check" aria-hidden="true"></i>Shield</span>
+                <span><i class="ph-bold ph-device-mobile" aria-hidden="true"></i>Mobile</span>
+                <span><i class="ph-bold ph-picture-in-picture" aria-hidden="true"></i>PiP</span>
+                <span><i class="ph-bold ph-share-network" aria-hidden="true"></i>Share</span>
+                <span><i class="ph-bold ph-sliders-horizontal" aria-hidden="true"></i>Settings</span>
+              </div>
+            </div>
+          </div>
+
+          <figure class="studio-real-shot">
+            <img src="screenshots/handle-panel-preview.png" alt="Real Android screenshot of Web2Dock Control Handle panel color customization" width="1080" height="2400" loading="lazy" />
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- Modular External Catalog Architecture -->
+    <section id="catalogs" class="section">
+      <div class="container catalog-grid">
+        <div class="catalog-copy">
+          <p class="eyebrow">MODULAR CATALOGS</p>
+          <h2>Bring your own sites or plug in any JSON catalog.</h2>
+          <p>
+            Web2Dock ships completely empty with zero forced bloat. Add websites manually, import a local JSON file with zero storage permissions, or subscribe to any external GitHub or Gist catalog with automatic jsDelivr CDN fallback and live mirror health probing.
+          </p>
+
+          <div class="catalog-links">
+            <a href="https://github.com/jinsu-2005/web2dock-catalog" class="btn btn-primary" target="_blank" rel="noopener noreferrer">
+              <i class="ph-bold ph-puzzle-piece" aria-hidden="true"></i>
+              <span>Catalog Repo</span>
+            </a>
+            <a href="https://github.com/jinsu-2005/Web2Dock/blob/main/docs/CATALOG_SPEC.md" class="btn btn-secondary" target="_blank" rel="noopener noreferrer">
+              <i class="ph-bold ph-file-code" aria-hidden="true"></i>
+              <span>Catalog v2 Spec</span>
+            </a>
+          </div>
+        </div>
+
+        <div class="code-card">
+          <div class="code-head">
+            <span class="code-filename">catalog.json</span>
+            <button type="button" id="copySchemaBtn" class="copy-btn">
+              <i class="ph-bold ph-copy" aria-hidden="true"></i>
+              <span>Copy</span>
+            </button>
+          </div>
+          <pre><code id="catalogSnippet">{
+  "schemaVersion": 2,
+  "name": "My External Web2Dock Catalog",
+  "author": "your-handle",
+  "categories": [
+    { "id": "featured", "title": "Featured", "sortOrder": 0 }
+  ],
+  "apps": [
+    {
+      "id": "example_app",
+      "primaryUrl": "https://example.com/",
+      "mirrors": ["https://mirror.example.org/"],
+      "name": "Example App",
+      "categoryId": "featured",
+      "priority": 100
+    }
+  ]
+}</code></pre>
+          <div class="deeplink-bar">
+            <span class="deeplink-label">One-tap Android subscribe</span>
+            <code>web2dock://catalog?url=&lt;encoded-json-url&gt;</code>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Privacy & Architecture Specs (2x2 clean cards) -->
+    <section id="privacy" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>Privacy guarantees without fine print.</h2>
+          <p>Auditable open-source code built for people who want control over what runs on their phone.</p>
+        </div>
+
+        <div class="spec-grid">
+          <article class="spec-card reveal">
+            <span class="spec-value">GPL-3.0</span>
+            <h3>100% Open Source</h3>
+            <p>Full Flutter UI and native Kotlin WebView engine source code published transparently under GNU GPL-3.0.</p>
+          </article>
+
+          <article class="spec-card reveal">
+            <span class="spec-value">Zero</span>
+            <h3>No Trackers or Accounts</h3>
+            <p>No analytics SDKs, no crash uploaders, no sign-ins, and no cloud sync lock-in. All data stays on your device.</p>
+          </article>
+
+          <article class="spec-card reveal">
+            <span class="spec-value">HTTPS</span>
+            <h3>Hardened Navigation &amp; Intents</h3>
+            <p>Upgrades public HTTP links to HTTPS automatically and strips unsafe component or URI-grant extras from intent links.</p>
+          </article>
+
+          <article class="spec-card reveal">
+            <span class="spec-value">API 26+</span>
+            <h3>Fast on Modern Android</h3>
+            <p>R8-shrunk release APKs, hardware-accelerated Hybrid Composition WebViews, and Android 8.0 through Android 16 support.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Closing CTA Banner -->
+    <section class="section cta-section">
+      <div class="container cta-box">
+        <div>
+          <h2>Ready to dock your favorite websites?</h2>
+          <p>Grab the latest Android APK from GitHub Releases or compile it yourself from source.</p>
+        </div>
+        <a href="https://github.com/jinsu-2005/Web2Dock/releases/latest" class="btn btn-primary" target="_blank" rel="noopener noreferrer">
+          <i class="ph-bold ph-download-simple" aria-hidden="true"></i>
+          <span>Download APK</span>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/AppIcon.png" alt="Web2Dock icon" class="brand-logo logo-dark" width="28" height="28" />
+        <img src="assets/AppIconLight.png" alt="Web2Dock icon" class="brand-logo logo-light" width="28" height="28" />
+        <span>Web2Dock</span>
+        <span class="footer-credit">Built by <a href="https://github.com/jinsu-2005" target="_blank" rel="noopener noreferrer">Jinsu J</a></span>
+      </div>
+
+      <div class="footer-links">
+        <a href="https://github.com/jinsu-2005/Web2Dock" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/jinsu-2005/web2dock-catalog" target="_blank" rel="noopener noreferrer">Catalog Repo</a>
+        <a href="https://github.com/jinsu-2005/Web2Dock/issues" target="_blank" rel="noopener noreferrer">Issues</a>
+        <a href="https://github.com/jinsu-2005/Web2Dock/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">GPL-3.0</a>
+        <a href="https://buymeacoffee.com/jinsu2005" target="_blank" rel="noopener noreferrer">Sponsor</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

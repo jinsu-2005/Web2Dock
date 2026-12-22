@@ -17,6 +17,8 @@ class AppSettings {
   final String notchAppearance;
   final String notchEffect;
   final String notchColorMode;
+  final String notchCustomColorHex;
+  final String drawerColorHex;
   final String notchIconStyle;
   final String notchSize;
   final String notchAnchor;
@@ -76,6 +78,8 @@ class AppSettings {
     this.notchAppearance = 'pill',
     this.notchEffect = 'glass',
     this.notchColorMode = 'theme',
+    this.notchCustomColorHex = '#0A1628',
+    this.drawerColorHex = '',
     this.notchIconStyle = 'chevron',
     this.notchSize = 'medium',
     this.notchAnchor = 'top',
@@ -126,6 +130,8 @@ class AppSettings {
     String? notchAppearance,
     String? notchEffect,
     String? notchColorMode,
+    String? notchCustomColorHex,
+    String? drawerColorHex,
     String? notchIconStyle,
     String? notchSize,
     String? notchAnchor,
@@ -177,6 +183,8 @@ class AppSettings {
       notchAppearance: notchAppearance ?? this.notchAppearance,
       notchEffect: notchEffect ?? this.notchEffect,
       notchColorMode: notchColorMode ?? this.notchColorMode,
+      notchCustomColorHex: notchCustomColorHex ?? this.notchCustomColorHex,
+      drawerColorHex: drawerColorHex ?? this.drawerColorHex,
       notchIconStyle: notchIconStyle ?? this.notchIconStyle,
       notchSize: notchSize ?? this.notchSize,
       notchAnchor: notchAnchor ?? this.notchAnchor,
@@ -234,6 +242,8 @@ class AppSettings {
         'notchAppearance': notchAppearance,
         'notchEffect': notchEffect,
         'notchColorMode': notchColorMode,
+        'notchCustomColorHex': notchCustomColorHex,
+        'drawerColorHex': drawerColorHex,
         'notchIconStyle': notchIconStyle,
         'notchSize': notchSize,
         'notchAnchor': notchAnchor,
@@ -302,8 +312,15 @@ class AppSettings {
         ),
         notchColorMode: _validateOption(
           json['notchColorMode'] as String?,
-          const {'theme', 'site', 'accent', 'mono'},
+          const {'theme', 'site', 'accent', 'mono', 'custom'},
           'theme',
+        ),
+        notchCustomColorHex: _normalizeHexColor(
+          json['notchCustomColorHex'] as String?,
+          fallback: '#0A1628',
+        ),
+        drawerColorHex: _normalizeDrawerColor(
+          json['drawerColorHex'] as String?,
         ),
         notchIconStyle: _validateOption(
           json['notchIconStyle'] as String?,
@@ -440,6 +457,22 @@ class AppSettings {
   ) {
     if (raw != null && allowed.contains(raw)) return raw;
     return fallback;
+  }
+
+  static String _normalizeHexColor(String? raw, {required String fallback}) {
+    if (raw == null) return fallback;
+    final trimmed = raw.trim().toUpperCase();
+    if (RegExp(r'^#[0-9A-F]{6}$').hasMatch(trimmed)) return trimmed;
+    return fallback;
+  }
+
+  static String _normalizeDrawerColor(String? raw) {
+    if (raw == null) return '';
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty || trimmed == 'site') return trimmed;
+    final upper = trimmed.toUpperCase();
+    if (RegExp(r'^#[0-9A-F]{6}$').hasMatch(upper)) return upper;
+    return '';
   }
 }
 

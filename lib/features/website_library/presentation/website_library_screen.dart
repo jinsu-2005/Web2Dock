@@ -5,6 +5,7 @@ import '../../../core/color_utils.dart';
 import '../../../core/widgets/app_icon_avatar.dart';
 import '../../../core/widgets/app_logo.dart';
 import '../../../core/widgets/app_toast.dart';
+import '../../../platform/favicon_resolver.dart';
 import '../../../platform/shortcut_channel.dart';
 import '../../../platform/system_channel.dart';
 import '../../settings/presentation/advanced_settings_screen.dart';
@@ -147,11 +148,18 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
     LibraryAppRuntime item, {
     bool askShortcut = true,
   }) async {
+    final host = FaviconResolver.extractHost(
+      item.config.faviconOverride ?? item.metadata.faviconUrl,
+      siteUrl: item.metadata.resolvedUrl,
+    );
+    final resolvedFavicon = item.config.faviconOverride ??
+        FaviconResolver.getCached(host) ??
+        item.metadata.faviconUrl;
     final app = WebApp(
       id: item.config.id,
       url: item.metadata.resolvedUrl,
       name: item.config.nameOverride ?? item.metadata.title,
-      faviconUrl: item.config.faviconOverride ?? item.metadata.faviconUrl,
+      faviconUrl: resolvedFavicon,
       themeColorHex: item.metadata.themeColorHex,
       shieldEnabled: true,
       category: item.config.categoryId,
@@ -168,6 +176,7 @@ class _WebsiteLibraryScreenState extends ConsumerState<WebsiteLibraryScreen> {
             children: [
               AppIconAvatar(
                 faviconUrl: app.faviconUrl,
+                siteUrl: app.url,
                 themeColor: parseHexColor(app.themeColorHex),
                 size: 32,
                 borderRadius: 9,
@@ -1056,6 +1065,7 @@ class _QuickLaunchTile extends StatelessWidget {
             AppIconAvatar(
               faviconUrl: app.faviconUrl,
               customIconPath: app.customIconPath,
+              siteUrl: app.url,
               themeColor: themeColor,
               size: 48,
               borderRadius: 14,

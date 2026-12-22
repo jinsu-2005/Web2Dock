@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../core/app_logger.dart';
 import '../features/website_app/domain/web_app.dart';
+import 'favicon_resolver.dart';
 
 /// Fetches website metadata (title, theme color, favicon, manifest name)
 /// to pre-fill the Add Website flow.
@@ -39,17 +40,27 @@ class MetadataFetcher {
 
       final title = _unescapeHtml(_extractTitle(html));
       final themeColor = _extractThemeColor(html);
-      final faviconUrl = _extractFavicon(html, baseUri);
-      final manifestName = await _extractManifestName(html, baseUri);
+      final manifestInfo = await _extractManifestInfo(html, baseUri);
+      final htmlCandidates =
+          FaviconResolver.extractIconCandidatesFromHtml(html, baseUri);
+      final faviconUrl = htmlCandidates.isNotEmpty
+          ? htmlCandidates.first
+          : (manifestInfo.iconUrl.isNotEmpty
+              ? manifestInfo.iconUrl
+              : (await FaviconResolver.resolveForHost(
+                      baseUri.host,
+                      pageUrl: finalUrl,
+                    ) ??
+                    googleFaviconUrl(baseUri.host)));
 
       return WebsiteMetadata(
         resolvedUrl: finalUrl,
-        title: manifestName.isNotEmpty
-            ? manifestName
+        title: manifestInfo.name.isNotEmpty
+            ? manifestInfo.name
             : (title.isNotEmpty ? title : hostLabel(finalUrl)),
         faviconUrl: faviconUrl,
         themeColorHex: themeColor.isNotEmpty ? themeColor : '#6366F1',
-        manifestName: manifestName,
+        manifestName: manifestInfo.name,
       );
     } catch (e) {
       AppLogger.warn('MetadataFetcher', 'Falling back for $normalized', e);
@@ -110,71 +121,39 @@ class MetadataFetcher {
     return '';
   }
 
-  static String _extractFavicon(String html, Uri baseUri) {
-    final linkTags = RegExp(r'<link\b[^>]+>', caseSensitive: false).allMatches(html);
-    final candidates = <int, String>{};
-
-    for (final tagMatch in linkTags) {
-      final tag = tagMatch.group(0) ?? '';
-      final rel = RegExp(r'''rel=["']([^"']+)["']''', caseSensitive: false)
-          .firstMatch(tag)
-          ?.group(1)
-          ?.toLowerCase();
-      final href = RegExp(r'''href=["']([^"']+)["']''', caseSensitive: false)
-          .firstMatch(tag)
-          ?.group(1)
-          ?.trim();
-      if (rel == null || href == null || href.isEmpty) continue;
-
-      if (rel.contains('apple-touch-icon')) {
-        candidates.putIfAbsent(0, () => _resolveUrl(href, baseUri));
-      } else if (rel == 'icon' || rel == 'shortcut icon') {
-        candidates.putIfAbsent(1, () => _resolveUrl(href, baseUri));
-      }
+  static Future<({String name, String iconUrl})> _extractManifestInfo(
+    String html,
+    Uri baseUri,
+  ) async {
+    final manifestUrl =
+        FaviconResolver.extractManifestUrlFromHtml(html, baseUri);
+    if (manifestUrl == null || manifestUrl.isEmpty) {
+      return (name: '', iconUrl: '');
     }
-
-    if (candidates.containsKey(0)) return candidates[0]!;
-    if (candidates.containsKey(1)) return candidates[1]!;
-    return googleFaviconUrl(baseUri.host);
-  }
-
-  static Future<String> _extractManifestName(String html, Uri baseUri) async {
-    final linkTags = RegExp(r'<link\b[^>]+>', caseSensitive: false).allMatches(html);
-    String? manifestHref;
-    for (final tagMatch in linkTags) {
-      final tag = tagMatch.group(0) ?? '';
-      if (RegExp(r'''rel=["']manifest["']''', caseSensitive: false).hasMatch(tag)) {
-        manifestHref = RegExp(r'''href=["']([^"']+)["']''', caseSensitive: false)
-            .firstMatch(tag)
-            ?.group(1)
-            ?.trim();
-        break;
-      }
-    }
-    if (manifestHref == null || manifestHref.isEmpty) return '';
 
     try {
-      final manifestUrl = _resolveUrl(manifestHref, baseUri);
+      final manifestUri = Uri.parse(manifestUrl);
       final response = await http
-          .get(Uri.parse(manifestUrl))
+          .get(manifestUri)
           .timeout(const Duration(seconds: 5));
       if (response.statusCode == 200) {
         final decoded = json.decode(response.body);
         if (decoded is Map<String, dynamic>) {
-          return (decoded['short_name'] ?? decoded['name'] ?? '').toString().trim();
+          final name =
+              (decoded['short_name'] ?? decoded['name'] ?? '').toString().trim();
+          final icons = FaviconResolver.extractIconCandidatesFromManifest(
+            response.body,
+            manifestUri,
+          );
+          return (
+            name: name,
+            iconUrl: icons.isNotEmpty ? icons.first : '',
+          );
         }
       }
     } catch (_) {}
 
-    return '';
-  }
-
-  static String _resolveUrl(String href, Uri baseUri) {
-    try {
-      return baseUri.resolve(href).toString();
-    } catch (_) {
-      return href;
-    }
+    return (name: '', iconUrl: '');
   }
 
   static String _unescapeHtml(String input) {

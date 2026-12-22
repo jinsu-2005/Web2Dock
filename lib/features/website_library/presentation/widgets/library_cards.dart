@@ -33,6 +33,7 @@ class InstalledAppCard extends StatelessWidget {
           leading: AppIconAvatar(
             faviconUrl: app.faviconUrl,
             customIconPath: app.customIconPath,
+            siteUrl: app.url,
             themeColor: themeColor,
             size: 44,
             borderRadius: 12,
@@ -96,6 +97,7 @@ class InstalledAppCard extends StatelessWidget {
                     AppIconAvatar(
                       faviconUrl: app.faviconUrl,
                       customIconPath: app.customIconPath,
+                      siteUrl: app.url,
                       themeColor: themeColor,
                       size: 52,
                       borderRadius: 14,
@@ -242,6 +244,7 @@ class CatalogAppCard extends StatelessWidget {
                     children: [
                       AppIconAvatar(
                         faviconUrl: favicon,
+                        siteUrl: item.metadata.resolvedUrl,
                         themeColor: themeColor,
                         size: 44,
                         borderRadius: 12,
@@ -366,6 +369,7 @@ class CatalogAppCard extends StatelessWidget {
                     children: [
                       AppIconAvatar(
                         faviconUrl: favicon,
+                        siteUrl: item.metadata.resolvedUrl,
                         themeColor: themeColor,
                         size: 52,
                         borderRadius: 14,
@@ -433,6 +437,7 @@ class CatalogAppCard extends StatelessWidget {
             children: [
               AppIconAvatar(
                 faviconUrl: favicon,
+                siteUrl: item.metadata.resolvedUrl,
                 themeColor: themeColor,
                 size: 46,
                 borderRadius: 12,

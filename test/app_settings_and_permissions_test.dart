@@ -27,6 +27,8 @@ void main() {
         'notchAppearance': 'dot',
         'notchEffect': 'invalid_fx',
         'notchColorMode': 'invalid_color',
+        'notchCustomColorHex': 'not-a-hex',
+        'drawerColorHex': 'invalid-drawer',
         'notchIconStyle': 'invalid_icon',
         'notchSize': 'giant',
         'notchAnchor': 'nowhere',
@@ -38,6 +40,8 @@ void main() {
       expect(legacy.notchAppearance, 'orb');
       expect(legacy.notchEffect, 'glass');
       expect(legacy.notchColorMode, 'theme');
+      expect(legacy.notchCustomColorHex, '#0A1628');
+      expect(legacy.drawerColorHex, '');
       expect(legacy.notchIconStyle, 'chevron');
       expect(legacy.notchSize, 'medium');
       expect(legacy.notchAnchor, 'top');
@@ -48,7 +52,9 @@ void main() {
       const custom = AppSettings(
         notchAppearance: 'capsule',
         notchEffect: 'glow',
-        notchColorMode: 'accent',
+        notchColorMode: 'custom',
+        notchCustomColorHex: '#0D1B3E',
+        drawerColorHex: '#000000',
         notchIconStyle: 'favicon',
         notchSize: 'large',
         notchAnchor: 'right',
@@ -63,7 +69,9 @@ void main() {
       final roundTrip = AppSettings.fromJson(custom.toJson());
       expect(roundTrip.notchAppearance, 'capsule');
       expect(roundTrip.notchEffect, 'glow');
-      expect(roundTrip.notchColorMode, 'accent');
+      expect(roundTrip.notchColorMode, 'custom');
+      expect(roundTrip.notchCustomColorHex, '#0D1B3E');
+      expect(roundTrip.drawerColorHex, '#000000');
       expect(roundTrip.notchIconStyle, 'favicon');
       expect(roundTrip.notchSize, 'large');
       expect(roundTrip.notchAnchor, 'right');

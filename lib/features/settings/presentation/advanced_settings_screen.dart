@@ -771,7 +771,7 @@ class _AdvancedSettingsScreenState
               if (!settings.hideNotch) ...[
                 const _GroupDivider(),
                 _ActionRow(
-                  icon: Icons.auto_awesome_rounded,
+                  icon: Icons.palette_rounded,
                   badgeColor: const Color(0xFF818CF8),
                   title: 'Customize Handle',
                   caption: HandleStyleLabels.summary(settings),

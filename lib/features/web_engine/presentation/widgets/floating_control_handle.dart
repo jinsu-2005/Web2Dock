@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../../../core/color_utils.dart';
 import '../../../../core/widgets/app_icon_avatar.dart';
 import '../../../settings/domain/app_settings.dart';
 
@@ -46,6 +47,27 @@ class HandleStyleLabels {
 
   static String summary(AppSettings settings) =>
       '${shape(settings.notchAppearance)} · ${effect(settings.notchEffect)} · ${anchor(settings.notchAnchor)}';
+
+  static Color resolveDrawerBackground({
+    required String drawerColorHex,
+    required ColorScheme scheme,
+    required Color siteThemeColor,
+    required Brightness brightness,
+  }) {
+    if (drawerColorHex.isEmpty) return scheme.surfaceContainer;
+    if (drawerColorHex == 'site') {
+      return brightness == Brightness.dark
+          ? Color.alphaBlend(
+              siteThemeColor.withValues(alpha: 0.24),
+              const Color(0xFF0A0D16),
+            )
+          : Color.alphaBlend(
+              siteThemeColor.withValues(alpha: 0.14),
+              const Color(0xFFF8FAFC),
+            );
+    }
+    return parseHexColor(drawerColorHex, fallback: scheme.surfaceContainer);
+  }
 }
 
 /// Customizable, draggable, edge-snapping session control handle.
@@ -293,6 +315,17 @@ class _FloatingControlHandleState extends State<FloatingControlHandle> {
         baseFill = isDark ? const Color(0xFF0B0F1A) : Colors.white;
         fgColor = isDark ? Colors.white : const Color(0xFF0F172A);
         accentColor = fgColor;
+      case 'custom':
+        baseFill = parseHexColor(
+          s.notchCustomColorHex,
+          fallback: const Color(0xFF0A1628),
+        );
+        accentColor = baseFill.computeLuminance() < 0.08
+            ? scheme.primary
+            : baseFill;
+        fgColor = baseFill.computeLuminance() > 0.50
+            ? const Color(0xFF0F172A)
+            : Colors.white;
       default:
         baseFill = scheme.surfaceContainerHigh;
         fgColor = scheme.onSurface;
